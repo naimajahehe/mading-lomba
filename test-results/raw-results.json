@@ -1,0 +1,77 @@
+[
+  {
+    "id": "SETUP",
+    "status": "OK",
+    "note": "Lomba A (approved) id=6a86d24775769c54ea5c4fd8, Lomba B (pending) id=6a86d24775769c54ea5c4fdb"
+  },
+  {
+    "id": "ST-01",
+    "status": "PASS",
+    "note": "Sebelum reload: ter-autentikasi; sesudah reload: ter-autentikasi (bukan redirect ke login)."
+  },
+  {
+    "id": "CS-03/04",
+    "status": "OK",
+    "note": "TIDAK ada header Set-Cookie pada respons login — konsisten dengan kode backend (tidak ada cookie-parser/res.cookie)."
+  },
+  {
+    "id": "CS-01",
+    "status": "PASS",
+    "note": "accessToken ada (panjang 171 karakter)."
+  },
+  {
+    "id": "CS-02",
+    "status": "PASS",
+    "note": "Jumlah key di sessionStorage: 0."
+  },
+  {
+    "id": "ST-04",
+    "status": "PASS",
+    "note": "Status bookmark tetap aktif setelah reload (di-fetch ulang dari server). Waktu render ulang: 1205ms."
+  },
+  {
+    "id": "ST-05",
+    "status": "PASS",
+    "note": "Setelah tutup modal via tombol X in-app, nilai filter: \"Uji Otomatis\"."
+  },
+  {
+    "id": "ST-05-observasi-browser-back",
+    "status": "OBSERVASI",
+    "note": "Hash sebelum back: \"#/lomba\", sesudah back: \"#/lomba\". Modal tidak mengubah hash, sehingga browser back tidak menutup modal — ia menavigasi ke entri history sebelumnya."
+  },
+  {
+    "id": "ST-08",
+    "status": "TEMUAN ARSITEKTUR",
+    "note": "Tidak ada route #/lomba/:id di aplikasi ini — detail lomba adalah modal client-side, bukan halaman ber-URL. Setelah reload: modal TERTUTUP (state hilang, sesuai ekspektasi karena bukan URL-addressable), daftar feed termuat kembali dengan benar."
+  },
+  {
+    "id": "ST-09",
+    "status": "OBSERVASI",
+    "note": "Toggle 5x berjalan tanpa error console maupun freeze UI (diamati manual dari screenshot before/after; tidak diinstrumentasi dengan React DevTools Profiler otomatis — perlu observasi manual tambahan jika dibutuhkan presisi re-render per komponen)."
+  },
+  {
+    "id": "ST-02",
+    "status": "TEMUAN PENTING",
+    "note": "Token access di-override dengan token yang sudah expired (payload sama, exp di masa lalu), lalu halaman di-reload penuh (bukan sekadar ganti hash — SPA tidak reload untuk perubahan hash saja) ke #/profil. Hash setelah reload: \"#/profil\". Token di localStorage sesudahnya: SUDAH DIHAPUS. Halaman menampilkan heading \"Masuk dulu, yuk.\": YA (dianggap logout). Panggilan ke /api/users/me selama reload: [\"401 http://localhost:5173/api/users/me\",\"401 http://localhost:5173/api/users/me\"]. Semua respons API: [\"401 http://localhost:5173/api/users/me\",\"401 http://localhost:5173/api/users/me\",\"200 http://localhost:5173/api/chat/models\",\"200 http://localhost:5173/api/chat/models\"]. Log console: [\"[debug] [vite] connecting...\",\"[debug] [vite] connected.\",\"[info] %cDownload the React DevTools for a better development experience: https://reactjs.org/link/react-devtools font-weight:bold\",\"[error] Failed to load resource: the server responded with a status of 401 (Unauthorized)\",\"[error] Failed to load resource: the server responded with a status of 401 (Unauthorized)\"]. Kesimpulan: TIDAK ADA auto-refresh token — /me ditolak backend dan sesuai kode (api.js tidak punya interceptor 401→refresh, AuthContext.loadUser() langsung clear localStorage saat /me gagal), sesi berakhir sebagai logout paksa."
+  },
+  {
+    "id": "ST-03",
+    "status": "PASS",
+    "note": "Sebelum logout localStorage keys: [\"accessToken\",\"refreshToken\"]. Sesudah logout localStorage keys: []."
+  },
+  {
+    "id": "CS-05",
+    "status": "PASS",
+    "note": "Sesudah logout — localStorage: {}, sessionStorage: {}, cookie: \"\"."
+  },
+  {
+    "id": "ST-07",
+    "status": "PASS",
+    "note": "Lomba B muncul di feed publik tab baru setelah admin approve."
+  },
+  {
+    "id": "ST-10",
+    "status": "OK",
+    "note": "localStorage: 0.428 KB, sessionStorage: 0.002 KB, total: 0.430 KB. (Diukur di akhir sesi, setelah logout — jadi mencerminkan storage kosong/minimal, bukan kondisi saat aktif login.)"
+  }
+]
