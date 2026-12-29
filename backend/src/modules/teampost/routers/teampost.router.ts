@@ -2,11 +2,12 @@ import {Router} from "express";
 import {TeamPostController} from "../controllers/teampost.controller";
 import {TeamPostCommentController} from "../controllers/teampost-comment.controller";
 import {authMiddleware, optionalAuthMiddleware} from "../../../middlewares/auth-middleware";
+import {publicReadRateLimit} from "../../../middlewares/rate-limit-middleware";
 
 const teamPostRouter: Router = Router();
 
 // optionalAuthMiddleware: perlu tahu siapa yang bertanya agar setiap post bisa menyertakan myVote milik requester
-teamPostRouter.get('/', optionalAuthMiddleware, TeamPostController.getAll);
+teamPostRouter.get('/', publicReadRateLimit, optionalAuthMiddleware, TeamPostController.getAll);
 teamPostRouter.post('/', authMiddleware, TeamPostController.create);
 
 // Vote naik/turun — klik ulang tombol yang sama membatalkan vote (lihat TeamPostService.vote)

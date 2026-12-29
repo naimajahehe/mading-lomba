@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { AchievementService } from '../services/achievementService';
 import { extractErrorMessage } from '../services/errorUtils';
+import { safeHref } from '../utils/format';
 
+const PAGE_SIZE = 24;
 const inputClass = 'w-full border-[1.5px] border-navy rounded-[3px] bg-white px-3 py-2.5 font-sans text-sm text-navy';
 const labelClass = 'font-mono text-[10.5px] tracking-[.06em] uppercase text-muted mb-1.5 block';
 
@@ -15,7 +17,6 @@ function ReportForm({ onSubmitted }) {
   const [success, setSuccess] = useState(false);
 
   const update = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
-
   const canSubmit = form.title.trim() && form.teamOrUser.trim() && form.rank.trim() && form.year && form.prodi.trim();
 
   const submit = async (e) => {
@@ -23,6 +24,7 @@ function ReportForm({ onSubmitted }) {
     if (!canSubmit) return;
     setLoading(true);
     setError(null);
+    setSuccess(false);
     try {
       const payload = {
         title: form.title.trim(),
@@ -95,18 +97,23 @@ function ReportForm({ onSubmitted }) {
 }
 
 export default function FamePage() {
-  const { isLoggedIn } = useAuth();
+  const { isLoggedIn, user, isAdmin } = useAuth();
   const [items, setItems] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
   const [showForm, setShowForm] = useState(false);
 
   const load = async () => {
     setLoading(true);
     setError(null);
+    setPage(1);
     try {
-      const result = await AchievementService.getAll();
+      const result = await AchievementService.getAll({ page: 1, size: PAGE_SIZE });
       setItems(result.data || []);
+      setTotal(result.paging?.total ?? 0);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -118,12 +125,41 @@ export default function FamePage() {
     load();
   }, []);
 
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const nextPage = page + 1;
+      const result = await AchievementService.getAll({ page: nextPage, size: PAGE_SIZE });
+      setItems((list) => [...list, ...(result.data || [])]);
+      setTotal(result.paging?.total ?? total);
+      setPage(nextPage);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const handleDelete = async (id, title) => {
+    if (!window.confirm(`Hapus prestasi "${title}"?`)) return;
+    try {
+      await AchievementService.remove(id);
+      setItems((list) => list.filter((x) => x.id !== id));
+      setTotal((t) => Math.max(0, t - 1));
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  };
+
+  const hasMore = items.length < total;
+
   return (
     <section className="max-w-[1180px] mx-auto w-full px-6 py-12 flex-1">
       <div className="flex items-center justify-between gap-3 flex-wrap mb-3.5">
         <div className="flex items-center gap-2 font-mono text-xs tracking-[.12em] uppercase text-amber">★ Prestasi Kampus</div>
         {isLoggedIn && (
           <button
+            type="button"
             onClick={() => setShowForm((s) => !s)}
             className="font-mono text-[11px] tracking-[.04em] uppercase px-4 py-2 border-[1.5px] border-navy rounded-[3px] bg-amber text-navy font-semibold cursor-pointer hover:bg-navy hover:text-cream transition-colors"
           >
@@ -156,46 +192,76 @@ export default function FamePage() {
 
       {!loading && items.length > 0 && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-5">
-          {items.map((f) => (
-            <div key={f.id} className="bg-card border-[1.5px] border-navy rounded-[4px] overflow-hidden flex flex-col transition-all duration-150 hover:-translate-y-[3px] hover:shadow-[5px_6px_0_#1E2A45]">
-              <div
-                className="h-[150px] shrink-0 flex items-center justify-center"
-                style={{ backgroundImage: 'repeating-linear-gradient(135deg,#E5DCC3,#E5DCC3 8px,#DDD2B4 8px,#DDD2B4 16px)' }}
-              >
-                {f.proofUrl ? (
-                  <a href={f.proofUrl} target="_blank" rel="noopener noreferrer" className="font-mono text-[11px] text-navy bg-cream px-2.5 py-1 border border-line rounded-[3px] underline">
-                    lihat bukti →
-                  </a>
-                ) : (
-                  <span className="font-mono text-[11px] text-muted bg-cream px-2.5 py-1 border border-line rounded-[3px]">foto tim / dokumentasi</span>
-                )}
-              </div>
-              <div className="p-4.5 border-t-[1.5px] border-navy flex-1 flex flex-col">
-                <div>
-                  <div className="font-mono text-[10px] tracking-[.08em] uppercase text-red mb-1.5">🏅 {f.rank}</div>
-                  <div className="font-serif font-semibold text-[17px] leading-[1.25] mb-1.5 text-navy line-clamp-2">{f.title}</div>
-                  <div className="text-[13px] text-muted line-clamp-1">{f.teamOrUser}</div>
-                </div>
-                <div className="mt-auto pt-2.5">
-                  <div className="font-mono text-[11px] text-muted">{f.year} · {f.prodi}</div>
-                  {(f.repoUrl || f.demoUrl) && (
-                    <div className="flex gap-2.5 mt-2.5 flex-wrap">
-                      {f.repoUrl && (
-                        <a href={f.repoUrl} target="_blank" rel="noopener noreferrer" className="font-mono text-[10.5px] text-navy underline">
-                          ↗ Repo/Proposal
-                        </a>
-                      )}
-                      {f.demoUrl && (
-                        <a href={f.demoUrl} target="_blank" rel="noopener noreferrer" className="font-mono text-[10.5px] text-navy underline">
-                          ↗ Demo
-                        </a>
-                      )}
-                    </div>
+          {items.map((f) => {
+            const proofHref = safeHref(f.proofUrl);
+            const repoHref = safeHref(f.repoUrl);
+            const demoHref = safeHref(f.demoUrl);
+            const canDelete = isAdmin || (user && user.username === f.author);
+            return (
+              <div key={f.id} className="bg-card border-[1.5px] border-navy rounded-[4px] overflow-hidden flex flex-col transition-all duration-150 hover:-translate-y-[3px] hover:shadow-[5px_6px_0_#1E2A45]">
+                <div
+                  className="h-[150px] shrink-0 flex items-center justify-center"
+                  style={{ backgroundImage: 'repeating-linear-gradient(135deg,#E5DCC3,#E5DCC3 8px,#DDD2B4 8px,#DDD2B4 16px)' }}
+                >
+                  {proofHref ? (
+                    <a href={proofHref} target="_blank" rel="noopener noreferrer" className="font-mono text-[11px] text-navy bg-cream px-2.5 py-1 border border-line rounded-[3px] underline">
+                      lihat bukti →
+                    </a>
+                  ) : (
+                    <span className="font-mono text-[11px] text-muted bg-cream px-2.5 py-1 border border-line rounded-[3px]">foto tim / dokumentasi</span>
                   )}
                 </div>
+                <div className="p-4.5 border-t-[1.5px] border-navy flex-1 flex flex-col">
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <div className="font-mono text-[10px] tracking-[.08em] uppercase text-red">🏅 {f.rank}</div>
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(f.id, f.title)}
+                          className="font-mono text-[10px] uppercase text-red underline bg-transparent border-none cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      )}
+                    </div>
+                    <div className="font-serif font-semibold text-[17px] leading-[1.25] mb-1.5 text-navy line-clamp-2">{f.title}</div>
+                    <div className="text-[13px] text-muted line-clamp-1">{f.teamOrUser}</div>
+                  </div>
+                  <div className="mt-auto pt-2.5">
+                    <div className="font-mono text-[11px] text-muted">{f.year} · {f.prodi}</div>
+                    {(repoHref || demoHref) && (
+                      <div className="flex gap-2.5 mt-2.5 flex-wrap">
+                        {repoHref && (
+                          <a href={repoHref} target="_blank" rel="noopener noreferrer" className="font-mono text-[10.5px] text-navy underline">
+                            ↗ Repo/Proposal
+                          </a>
+                        )}
+                        {demoHref && (
+                          <a href={demoHref} target="_blank" rel="noopener noreferrer" className="font-mono text-[10.5px] text-navy underline">
+                            ↗ Demo
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
+        </div>
+      )}
+
+      {!loading && hasMore && (
+        <div className="text-center mt-8">
+          <button
+            type="button"
+            onClick={loadMore}
+            disabled={loadingMore}
+            className="font-mono text-xs tracking-[.04em] uppercase px-6 py-3 border-[1.5px] border-navy rounded-[3px] bg-transparent text-navy hover:bg-navy hover:text-cream transition-colors cursor-pointer disabled:opacity-50"
+          >
+            {loadingMore ? 'Memuat…' : 'Muat Lebih Banyak'}
+          </button>
         </div>
       )}
     </section>

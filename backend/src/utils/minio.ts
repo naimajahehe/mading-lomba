@@ -7,13 +7,13 @@ import {Client} from "minio";
 import 'dotenv/config';
 import logger from "../applications/logging";
 
-const ENDPOINT = process.env.MINIO_ENDPOINT as string;
+const ENDPOINT = process.env.MINIO_ENDPOINT || 'localhost';
 const PORT = Number(process.env.MINIO_PORT) || 9000;
 const USE_SSL = process.env.MINIO_USE_SSL === 'true';
-const ACCESS_KEY = process.env.MINIO_ACCESS_KEY as string;
-const SECRET_KEY = process.env.MINIO_SECRET_KEY as string;
-const BUCKET = process.env.MINIO_BUCKET as string;
-const PUBLIC_URL = (process.env.MINIO_PUBLIC_URL || `http://${ENDPOINT}:${PORT}`).replace(/\/$/, '');
+const ACCESS_KEY = process.env.MINIO_ACCESS_KEY || '';
+const SECRET_KEY = process.env.MINIO_SECRET_KEY || '';
+const BUCKET = process.env.MINIO_BUCKET || 'campushub';
+const PUBLIC_URL = (process.env.MINIO_PUBLIC_URL || `http${USE_SSL ? 's' : ''}://${ENDPOINT}:${PORT}`).replace(/\/$/, '');
 
 export const minioClient = new Client({
     endPoint: ENDPOINT,
@@ -36,6 +36,10 @@ const publicReadPolicy = (bucket: string) => JSON.stringify({
 
 /** Pastikan bucket ada + kebijakan publik-baca sudah terpasang. Dipanggil sekali saat server start. */
 export async function ensureBucket(): Promise<void> {
+    if (!process.env.MINIO_ENDPOINT || !process.env.MINIO_BUCKET) {
+        logger.warn('MinIO belum dikonfigurasi di .env — skip ensureBucket()');
+        return;
+    }
     const exists = await minioClient.bucketExists(BUCKET);
     if (!exists) {
         await minioClient.makeBucket(BUCKET);
@@ -49,4 +53,18 @@ export async function ensureBucket(): Promise<void> {
 export async function uploadObject(objectName: string, buffer: Buffer, mimetype: string): Promise<string> {
     await minioClient.putObject(BUCKET, objectName, buffer, buffer.length, {'Content-Type': mimetype});
     return `${PUBLIC_URL}/${BUCKET}/${objectName}`;
+}
+
+/** Hapus objek dari MinIO berdasarkan URL publiknya (best-effort, tidak melempar error ke caller). */
+export async function deleteObjectByUrl(url: string | null | undefined): Promise<void> {
+    if (!url || !process.env.MINIO_ENDPOINT || !process.env.MINIO_BUCKET) return;
+    const prefix = `${PUBLIC_URL}/${BUCKET}/`;
+    if (!url.startsWith(prefix)) return;
+    const objectName = url.slice(prefix.length);
+    if (!objectName) return;
+    try {
+        await minioClient.removeObject(BUCKET, objectName);
+    } catch (err) {
+        logger.warn({ err, objectName }, 'Gagal menghapus objek poster dari MinIO');
+    }
 }

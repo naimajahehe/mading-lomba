@@ -10,7 +10,8 @@ export default function TicketCard({ item, onOpen, featured = false }) {
   const { isLoggedIn, savedIds, toggleSave } = useAuth();
   const isSaved = savedIds.has(item.id);
   const stubWidth = featured ? 'w-[28%] min-w-[130px]' : 'w-[26%]';
-  const notchLeft = featured ? 'left-[calc(78%-8px)]' : 'left-[calc(74%-8px)]';
+  // Posisi notch sejajar tepat dengan garis putus-putus stub: 100% - 28% = 72%, 100% - 26% = 74%
+  const notchLeft = featured ? 'left-[calc(72%-8px)]' : 'left-[calc(74%-8px)]';
 
   const handleSaveClick = (e) => {
     e.stopPropagation();
@@ -18,19 +19,30 @@ export default function TicketCard({ item, onOpen, featured = false }) {
       window.location.hash = '#/auth';
       return;
     }
-    toggleSave(item.id).catch(() => {
-      // optimistic update already rolled back inside toggleSave on failure
-    });
+    toggleSave(item.id).catch(() => {});
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onOpen?.();
+    }
   };
 
   return (
     <div
+      role="button"
+      tabIndex={0}
       onClick={onOpen}
+      onKeyDown={handleKeyDown}
       className="bg-card border-[1.5px] border-navy rounded-[4px] flex cursor-pointer relative overflow-hidden transition-all duration-150 hover:-translate-y-[3px] hover:bg-cardhover hover:shadow-[5px_6px_0_#1E2A45]"
     >
       <button
+        type="button"
         onClick={handleSaveClick}
         title={isSaved ? 'Hapus dari simpanan' : 'Simpan lomba'}
+        aria-label={isSaved ? 'Hapus dari simpanan' : 'Simpan lomba'}
+        aria-pressed={isSaved}
         className="absolute top-2.5 right-2.5 z-[1] w-8 h-8 rounded-full bg-cream border-[1.5px] border-navy flex items-center justify-center text-[14px] hover:bg-amber transition-colors"
       >
         {isSaved ? '♥' : '♡'}

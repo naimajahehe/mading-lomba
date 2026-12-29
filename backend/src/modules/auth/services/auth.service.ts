@@ -7,12 +7,12 @@ import type {
     AuthResponse,
     AuthTokenResponse
 } from "../../../types/auth.types";
-import type {TokenPayload} from "../../../types/common.types";
+import type {TokenPayload, TokenPurpose} from "../../../types/common.types";
 import {Validation} from "../../../validations/validation";
 import UserModel from "../../user/models/user.model";
 import {ResponseError} from "../../../errors/response-error";
 import {Nodemailer} from "../../../utils/nodemailer";
-import {JWT} from "../../../utils/jwt";
+import {JWT, REFRESH_TOKEN_TTL_MS} from "../../../utils/jwt";
 import {GoogleAuth} from "../../../utils/google-auth";
 import bcrypt from "bcrypt";
 import {Types} from "mongoose";
@@ -24,27 +24,31 @@ import {AuthError} from "../../../errors/auth-error";
 import logger from "../../../applications/logging";
 
 const randomDigits = customAlphabet('0123456789', 4);
+const OTP_TTL_MS = 10 * 60 * 1000; // 10 menit
+const OTP_MAX_ATTEMPTS = 5;
 
 /**
  * AuthService — seluruh logika bisnis autentikasi.
- * Tidak menyentuh req/res (murni logika), sehingga mudah diuji unit.
+ * Memisahkan tujuan token (access / refresh / verify-email / reset-password),
+ * membatasi percobaan & TTL OTP, serta mencegah account takeover & pre-hijacking.
  */
 export class AuthService {
-    /** Helper: cari user berdasarkan email tervalidasi; 404 jika tidak ada. */
-    private static async findByEmail(email: string) {
+    /** Helper: cari user berdasarkan email tervalidasi (dinormalisasi lowercase). */
+    private static async findByEmailOptional(email: string) {
         const validateEmail: string = Validation.validate(AuthValidation.EMAIL, email);
-        const user = await UserModel.findOne({ email: validateEmail });
-        if (!user) throw new ResponseError(404, 'Email not found');
-        return user;
+        return UserModel.findOne({ email: validateEmail });
     }
 
-    /** Helper: verifikasi access token lalu cari user dari payload-nya; 404 jika tidak ada. */
-    private static async findByToken(token: string) {
+    /** Helper: verifikasi token sesuai `expectedPurpose` lalu cari user dari payload-nya. */
+    private static async findByToken(token: string, expectedPurpose: TokenPurpose) {
         const validateToken: string = Validation.validate(AuthValidation.TOKEN, token);
-        const decoded: TokenPayload = JWT.verify(validateToken);
+        const decoded: TokenPayload = JWT.verify(validateToken, expectedPurpose);
+        if (!Types.ObjectId.isValid(decoded.id)) {
+            throw new AuthError('Invalid Token');
+        }
         const user = await UserModel.findById(new Types.ObjectId(decoded.id));
         if (!user) throw new ResponseError(404, 'User not found');
-        return user;
+        return { user, decoded };
     }
 
     /**
@@ -61,7 +65,6 @@ export class AuthService {
         });
         if (registerUser) throw new ResponseError(400, 'Username or email already exists');
 
-        // Password di-hash dengan bcrypt; confirmPassword tidak ikut disimpan
         const hashedPassword = await bcrypt.hash(registerRequest.password, 10);
         const { confirmPassword, ...data } = registerRequest;
         const user = new UserModel({
@@ -71,14 +74,13 @@ export class AuthService {
 
         await user.save();
 
-        // Kirim link verifikasi (non-blocking: kegagalan SMTP tidak menggagalkan register,
-        // user masih bisa memakai endpoint resend-verify-email)
-        const verifyToken = JWT.sign({ id: user._id.toString() });
+        // Token verifikasi memakai purpose khusus 'verify-email' (tidak bisa dipakai sebagai access token)
+        const verifyToken = JWT.signEmailVerify({ id: user._id.toString() });
         Nodemailer.sendVerifyEmail(verifyToken, user.email)
             .catch(err => logger.warn(`Failed to send verify email: ${err.message}`));
 
         return registerResponse(user);
-    };
+    }
 
     /**
      * Login dengan username & password.
@@ -90,11 +92,10 @@ export class AuthService {
         const user = await UserModel.findOne({
             username: loginRequest.username
         });
-        // Pesan error sengaja sama agar tidak membocorkan username mana yang terdaftar
-        if (!user) throw new ResponseError(400, 'Incorrect username or password');
-
-        // Akun yang dibuat/login lewat Google belum tentu punya password
-        if (!user.password) throw new ResponseError(400, 'This account uses Google Sign-In, please login with Google');
+        // Pesan error seragam agar tidak membocorkan eksistensi username atau metode login
+        if (!user || !user.password) {
+            throw new ResponseError(400, 'Incorrect username or password');
+        }
 
         const isMatch: boolean = await bcrypt.compare(loginRequest.password, user.password);
         if (!isMatch) throw new ResponseError(400, 'Incorrect username or password');
@@ -104,35 +105,41 @@ export class AuthService {
 
         const [accessToken, refreshToken] = [
             JWT.sign({ id: user._id.toString() }),
-            JWT.signRefresh({ id: user._id.toString()})
+            JWT.signRefresh({ id: user._id.toString() })
         ];
 
-        // Refresh token disimpan sebagai sesi (berlaku 15 hari) agar bisa dicabut dari server
         await new Session({
             user: user._id,
             token: refreshToken,
-            expiresAt: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)
+            expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS)
         }).save();
 
         return authResponse(user, accessToken, refreshToken);
-    };
+    }
 
     /**
      * Login/daftar otomatis lewat Google (Google Identity Services mengirim ID token dari frontend).
      * - googleId sudah pernah dipakai login       -> langsung login akun itu
-     * - email sudah terdaftar (register manual)   -> akun ditautkan ke googleId ini (email dianggap terverifikasi)
-     * - belum terdaftar sama sekali               -> akun baru dibuat, isVerified true (Google sudah verifikasi email)
-     * Akun hasil Google tidak punya password/gender; keduanya bisa dilengkapi lewat endpoint update profil.
+     * - email sudah terdaftar (register manual)   -> ditautkan ke googleId; jika sebelumnya belum
+     *   terverifikasi, password lokal dihapus untuk mencegah serangan pre-account hijacking
+     * - belum terdaftar sama sekali               -> akun baru dibuat, isVerified true
      */
     static async googleLogin(request: AuthGoogleRequest): Promise<AuthResponse> {
         const validated: AuthGoogleRequest = Validation.validate(AuthValidation.GOOGLE_LOGIN, request);
         const profile = await GoogleAuth.verifyIdToken(validated.idToken);
+        const normalizedEmail = profile.email.trim().toLowerCase();
 
         let user = await UserModel.findOne({ googleId: profile.googleId });
 
         if (!user) {
-            user = await UserModel.findOne({ email: profile.email });
+            user = await UserModel.findOne({ email: normalizedEmail });
             if (user) {
+                // Cegah pre-hijacking: jika akun belum pernah memverifikasi email sebelumnya,
+                // hapus password yang mungkin dibuat oleh pihak lain yang mengklaim email ini.
+                if (!user.isVerified) {
+                    user.password = null;
+                    await Session.deleteMany({ user: user._id });
+                }
                 user.googleId = profile.googleId;
                 user.isVerified = true;
                 await user.save();
@@ -140,11 +147,11 @@ export class AuthService {
         }
 
         if (!user) {
-            const username = await this.generateUniqueUsername(profile.email);
+            const username = await this.generateUniqueUsername(normalizedEmail);
             user = new UserModel({
                 firstName: profile.firstName,
                 lastName: profile.lastName,
-                email: profile.email,
+                email: normalizedEmail,
                 username,
                 password: null,
                 gender: null,
@@ -162,7 +169,7 @@ export class AuthService {
         await new Session({
             user: user._id,
             token: refreshToken,
-            expiresAt: new Date(Date.now() + 15 * 24 * 60 * 60 * 1000)
+            expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS)
         }).save();
 
         return authResponse(user, accessToken, refreshToken);
@@ -180,69 +187,99 @@ export class AuthService {
         return username;
     }
 
-    /** Mengirim ulang email verifikasi (jika email pertama tidak sampai). */
+    /** Mengirim ulang email verifikasi tanpa membocorkan status pendaftaran email. */
     static async resendVerifyEmail(email: string): Promise<void> {
-        const user = await this.findByEmail(email);
-        if (user.isVerified) throw new ResponseError(400, 'User is already verified');
+        const user = await this.findByEmailOptional(email);
+        if (!user || user.isVerified) return;
 
-        const verifyToken = JWT.sign({ id: user._id.toString() });
+        const verifyToken = JWT.signEmailVerify({ id: user._id.toString() });
         await Nodemailer.sendVerifyEmail(verifyToken, user.email);
-    };
-
-    /**
-     * Memverifikasi email dari link yang diklik user.
-     * Token pada query string berisi id user; jika valid, set isVerified = true.
-     */
-    static async verifyEmail(token: string): Promise<void> {
-        const user = await this.findByToken(token);
-
-        if (user.isVerified) {
-            throw new ResponseError(400, 'User is already verified')
-        }
-
-        user.isVerified = true
-        await user.save();
-    };
-
-    /** Langkah 1 reset password: kirim kode 6 digit ke email dan simpan di user. */
-    static async forgotPassword(email: string): Promise<number> {
-        const user = await this.findByEmail(email);
-
-        user.verificationCode = await Nodemailer.sendVerificationCode(user.email);
-        await user.save();
-        return user.verificationCode;
     }
 
     /**
-     * Langkah 2 reset password: cocokkan kode dari email.
-     * Kode bersifat sekali pakai (dihapus setelah cocok); mengembalikan token reset.
+     * Memverifikasi email dari link yang diklik user.
+     * Hanya menerima token dengan purpose 'verify-email'.
+     */
+    static async verifyEmail(token: string): Promise<void> {
+        const { user } = await this.findByToken(token, 'verify-email');
+
+        if (user.isVerified) {
+            throw new ResponseError(400, 'User is already verified');
+        }
+
+        user.isVerified = true;
+        await user.save();
+    }
+
+    /**
+     * Langkah 1 reset password: kirim kode 6 digit ke email dan simpan beserta TTL 10 menit.
+     * Tidak mengembalikan kode OTP ke caller dan tidak membocorkan apakah email terdaftar.
+     */
+    static async forgotPassword(email: string): Promise<void> {
+        const user = await this.findByEmailOptional(email);
+        if (!user) return;
+
+        const code = await Nodemailer.sendVerificationCode(user.email);
+        user.verificationCode = code;
+        user.verificationCodeExpiresAt = new Date(Date.now() + OTP_TTL_MS);
+        user.verificationCodeAttempts = 0;
+        await user.save();
+    }
+
+    /**
+     * Langkah 2 reset password: cocokkan kode dari email dengan validasi TTL & batas percobaan.
+     * Mengembalikan token reset khusus (purpose: 'reset-password', sekali pakai via jti).
      */
     static async verificationCode(code: number, email: string): Promise<AuthTokenResponse> {
         const validateCode = Validation.validate(AuthValidation.VERIFICATION_CODE, code);
-        const user = await this.findByEmail(email);
+        const user = await this.findByEmailOptional(email);
 
-        if (!user.verificationCode) throw new ResponseError(400, 'Verification code has not been sent');
+        if (!user || !user.verificationCode) {
+            throw new ResponseError(400, 'Invalid or expired verification code');
+        }
 
-        if (user.verificationCode !== validateCode) throw new ResponseError(400, 'Invalid verification code');
+        if (!user.verificationCodeExpiresAt || user.verificationCodeExpiresAt.getTime() < Date.now()) {
+            user.verificationCode = null;
+            user.verificationCodeExpiresAt = null;
+            user.verificationCodeAttempts = 0;
+            await user.save();
+            throw new ResponseError(400, 'Verification code has expired, please request a new one');
+        }
 
-        const token = JWT.sign({id: user._id.toString()});
+        if (user.verificationCode !== validateCode) {
+            user.verificationCodeAttempts = (user.verificationCodeAttempts || 0) + 1;
+            if (user.verificationCodeAttempts >= OTP_MAX_ATTEMPTS) {
+                user.verificationCode = null;
+                user.verificationCodeExpiresAt = null;
+                user.verificationCodeAttempts = 0;
+                await user.save();
+                throw new ResponseError(429, 'Too many invalid attempts, please request a new verification code');
+            }
+            await user.save();
+            throw new ResponseError(400, 'Invalid verification code');
+        }
+
+        const { token, jti } = JWT.signPasswordReset({ id: user._id.toString() });
         user.verificationCode = null;
+        user.verificationCodeExpiresAt = null;
+        user.verificationCodeAttempts = 0;
+        user.resetTokenJti = jti;
         await user.save();
 
-        return {
-            token
-        }
-    };
+        return { token };
+    }
 
     /**
-     * Langkah 3 reset password: ganti password memakai token dari verify-code.
-     * Password baru tidak boleh sama dengan password lama.
-     * Akun Google yang belum pernah punya password (password null) tidak punya apa pun untuk
-     * dibandingkan — jalur ini sekaligus jadi cara akun tersebut membuat password pertamanya.
+     * Langkah 3 reset password: ganti password memakai token reset sekali pakai (purpose: 'reset-password').
+     * Setelah berhasil, token reset dicabut (jti dihapus) dan SEMUA sesi refresh token user ikut dicabut.
      */
     static async resetPassword(request: AuthResetPasswordRequest, token: string): Promise<void> {
         const requestPassword: AuthResetPasswordRequest = Validation.validate(AuthValidation.RESET_PASSWORD, request);
-        const user = await this.findByToken(token);
+        const { user, decoded } = await this.findByToken(token, 'reset-password');
+
+        if (!decoded.jti || !user.resetTokenJti || user.resetTokenJti !== decoded.jti) {
+            throw new AuthError('Reset token has already been used or is invalid');
+        }
 
         if (user.password) {
             const isSame = await bcrypt.compare(requestPassword.password, user.password);
@@ -250,36 +287,49 @@ export class AuthService {
         }
 
         user.password = await bcrypt.hash(requestPassword.password, 10);
+        user.resetTokenJti = null;
         await user.save();
-    };
+
+        // Cabut seluruh sesi aktif setelah password direset
+        await Session.deleteMany({ user: user._id });
+    }
 
     /**
-     * Menerbitkan access token baru dari refresh token.
-     * Sesi dicek di database; sesi kedaluwarsa dihapus dan ditolak.
+     * Menerbitkan access token baru sekaligus merotasi refresh token (refresh token rotation).
+     * Sesi lama dihapus secara atomik agar refresh token tidak bisa dipakai ulang.
      */
     static async session(token: string): Promise<AuthTokenResponse> {
         const validateToken: string = Validation.validate(AuthValidation.TOKEN, token);
         const verifyToken: TokenPayload = JWT.verifyRefresh(validateToken);
-        const session = await Session.findOne({ token: validateToken });
+
+        const session = await Session.findOneAndDelete({ token: validateToken });
         if (!session) throw new AuthError('Session not found');
         if (session.expiresAt.getTime() < Date.now()) {
-            await Session.deleteOne({ token: validateToken });
             throw new AuthError('Token expired');
         }
-        const user = await UserModel.findById(verifyToken.id);
-        if (!user) throw new AuthError('User not found');
 
-        const newAccessToken = JWT.sign({id: user._id.toString()});
+        const user = await UserModel.findById(verifyToken.id);
+        if (!user || !user.isVerified) throw new AuthError('User not found');
+
+        const newAccessToken = JWT.sign({ id: user._id.toString() });
+        const newRefreshToken = JWT.signRefresh({ id: user._id.toString() });
+
+        await new Session({
+            user: user._id,
+            token: newRefreshToken,
+            expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_MS)
+        }).save();
+
         return {
-            token: newAccessToken
-        }
+            token: newAccessToken,
+            refreshToken: newRefreshToken
+        };
     }
 
-    /** Revoke refresh token (logout) */
+    /** Cabut refresh token (logout). */
     static async logout(token: string): Promise<void> {
         if (!token) return;
         const validateToken: string = Validation.validate(AuthValidation.TOKEN, token);
-        // delete session if exists; ignore result for idempotency
         await Session.deleteOne({ token: validateToken });
     }
 }

@@ -11,9 +11,10 @@ const STATUS_META = {
 };
 
 export default function KirimanPage() {
-  const { user, isLoggedIn } = useAuth();
+  const { user, isLoggedIn, loading: authLoading } = useAuth();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [deletingId, setDeletingId] = useState(null);
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -23,7 +24,7 @@ export default function KirimanPage() {
       setLoading(true);
       setError(null);
       try {
-        const mine = await CompetitionService.getMine(user.username);
+        const mine = await CompetitionService.getMine();
         if (!cancelled) setItems(mine);
       } catch (err) {
         if (!cancelled) setError(extractErrorMessage(err));
@@ -33,6 +34,24 @@ export default function KirimanPage() {
     })();
     return () => { cancelled = true; };
   }, [isLoggedIn, user]);
+
+  const handleDelete = async (id, title) => {
+    if (!window.confirm(`Hapus kiriman lomba "${title}"? Tindakan ini tidak dapat dibatalkan.`)) return;
+    setDeletingId(id);
+    setError(null);
+    try {
+      await CompetitionService.remove(id);
+      setItems((list) => list.filter((item) => item.id !== id));
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  if (authLoading) {
+    return <section className="max-w-[860px] mx-auto w-full px-6 py-16 flex-1 text-center font-mono text-sm text-muted">Memuat sesi…</section>;
+  }
 
   if (!isLoggedIn) {
     return (
@@ -79,12 +98,22 @@ export default function KirimanPage() {
                   </div>
                   <div className="font-serif font-semibold text-[19px] leading-[1.25] text-navy">{k.title}</div>
                 </div>
-                <span
-                  className="font-mono text-[11px] tracking-[.05em] uppercase px-3 py-1.5 rounded-[3px] border-[1.5px] whitespace-nowrap shrink-0"
-                  style={{ borderColor: meta.color, color: meta.color, background: meta.bg }}
-                >
-                  {meta.label}
-                </span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span
+                    className="font-mono text-[11px] tracking-[.05em] uppercase px-3 py-1.5 rounded-[3px] border-[1.5px] whitespace-nowrap"
+                    style={{ borderColor: meta.color, color: meta.color, background: meta.bg }}
+                  >
+                    {meta.label}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={deletingId === k.id}
+                    onClick={() => handleDelete(k.id, k.title)}
+                    className="font-mono text-[11px] uppercase px-2.5 py-1.5 border-[1.5px] border-red rounded-[3px] bg-transparent text-red hover:bg-red hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {deletingId === k.id ? '…' : 'Hapus'}
+                  </button>
+                </div>
               </div>
               {k.status === 'rejected' && (
                 <div className="mt-3.5 bg-red/[.08] border-l-[3px] border-red px-3.5 py-3 text-[13px] text-navy">

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AuthProvider } from './context/AuthContext';
+import { parseHash } from './utils/format';
 import Header from './components/layout/Header';
 import Footer from './components/layout/Footer';
 import ChatWidget from './components/layout/ChatWidget';
@@ -43,12 +44,13 @@ function AppShell() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  const Page = ROUTES[hash] || PapanPage;
+  const { path } = parseHash(hash);
+  const Page = ROUTES[path] || PapanPage;
 
   return (
     <div className="min-h-screen flex flex-col bg-cream">
-      <Header />
-      <Page />
+      <Header currentHash={path} />
+      <Page hash={hash} />
       <Footer onToggleChat={() => chatRef.current?.toggle()} />
       <ChatWidget ref={chatRef} />
     </div>

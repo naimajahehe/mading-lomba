@@ -39,8 +39,9 @@ const notificationSchema = new mongoose.Schema<NotificationTypes>({
     timestamps: {createdAt: true, updatedAt: false}
 })
 
-// Index untuk query kotak masuk: notifikasi milik user, terbaru dulu
+// Index untuk query kotak masuk: notifikasi milik user, terbaru dulu & hitung unread cepat
 notificationSchema.index({user: 1, createdAt: -1});
+notificationSchema.index({user: 1, read: 1});
 
 const NotificationModel = mongoose.model("Notification", notificationSchema);
 

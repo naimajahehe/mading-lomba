@@ -1,14 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CompetitionService } from '../services/competitionService';
 import { extractErrorMessage } from '../services/errorUtils';
-import { daysUntil, formatDateID, stubFor } from '../utils/format';
+import { decorateCompetition, toLocalISODate } from '../utils/format';
 import CompetitionModal from '../components/CompetitionModal';
 
 const DAY_HEADERS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-
-function toISODate(d) {
-  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-}
 
 export default function KalenderPage() {
   const [items, setItems] = useState([]);
@@ -35,6 +31,7 @@ export default function KalenderPage() {
   }, []);
 
   const today = new Date();
+  const todayIso = toLocalISODate(today);
   const base = new Date(today.getFullYear(), today.getMonth() + monthOffset, 1);
   const monthLabel = base.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
   const firstDow = (base.getDay() + 6) % 7; // Monday-first
@@ -44,33 +41,24 @@ export default function KalenderPage() {
     const list = [];
     for (let i = 0; i < firstDow; i++) list.push(null);
     for (let d = 1; d <= daysInMonth; d++) {
-      const iso = toISODate(new Date(base.getFullYear(), base.getMonth(), d));
+      const iso = toLocalISODate(new Date(base.getFullYear(), base.getMonth(), d));
       const marks = [];
       items.forEach((c) => {
-        const deadlineIso = c.registrationDeadline ? c.registrationDeadline.slice(0, 10) : null;
-        const eventIso = c.eventDate ? c.eventDate.slice(0, 10) : null;
+        // Pakai tanggal kalender lokal (bukan UTC slice) agar tidak bergeser 1 hari di WIB/WITA/WIT
+        const deadlineIso = toLocalISODate(c.registrationDeadline);
+        const eventIso = toLocalISODate(c.eventDate);
         if (deadlineIso === iso) marks.push({ id: c.id, label: '● ' + c.title, color: '#C0453A' });
         if (eventIso === iso) marks.push({ id: c.id, label: '● ' + c.title, color: '#5F7D6B' });
       });
-      list.push({ day: d, iso, marks, isToday: iso === toISODate(today) });
+      list.push({ day: d, iso, marks, isToday: iso === todayIso });
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, monthOffset]);
+  }, [items, monthOffset, todayIso]);
 
   const openItem = useMemo(() => {
     const c = items.find((x) => x.id === openId);
-    if (!c) return null;
-    const days = daysUntil(c.registrationDeadline);
-    const stub = stubFor(days);
-    return {
-      ...c,
-      days,
-      stubText: stub.text,
-      stubColor: stub.color,
-      deadlineFmt: formatDateID(c.registrationDeadline),
-      eventFmt: c.eventDate ? formatDateID(c.eventDate) : 'Belum ditentukan',
-    };
+    return decorateCompetition(c);
   }, [items, openId]);
 
   return (
@@ -79,14 +67,18 @@ export default function KalenderPage() {
         <h1 className="m-0 font-serif font-semibold text-[34px] text-navy">Kalender Lomba</h1>
         <div className="flex items-center gap-3">
           <button
+            type="button"
             onClick={() => setMonthOffset((v) => v - 1)}
+            aria-label="Bulan sebelumnya"
             className="w-9 h-9 border-[1.5px] border-navy rounded-[3px] bg-transparent cursor-pointer font-mono hover:bg-navy hover:text-cream transition-colors"
           >
             ←
           </button>
           <span className="font-mono text-sm font-semibold min-w-[150px] text-center text-navy">{monthLabel}</span>
           <button
+            type="button"
             onClick={() => setMonthOffset((v) => v + 1)}
+            aria-label="Bulan berikutnya"
             className="w-9 h-9 border-[1.5px] border-navy rounded-[3px] bg-transparent cursor-pointer font-mono hover:bg-navy hover:text-cream transition-colors"
           >
             →
@@ -121,14 +113,15 @@ export default function KalenderPage() {
                 <>
                   <div className={'font-mono text-xs ' + (cell.isToday ? 'text-red' : 'text-navy')}>{cell.day}</div>
                   {cell.marks.map((m, j) => (
-                    <div
+                    <button
+                      type="button"
                       key={j}
                       onClick={() => setOpenId(m.id)}
-                      className="font-mono text-[9.5px] cursor-pointer mt-1 leading-[1.3] overflow-hidden line-clamp-2 hover:underline"
+                      className="block w-full text-left bg-transparent border-none p-0 font-mono text-[9.5px] cursor-pointer mt-1 leading-[1.3] overflow-hidden line-clamp-2 hover:underline"
                       style={{ color: m.color }}
                     >
                       {m.label}
-                    </div>
+                    </button>
                   ))}
                 </>
               )}

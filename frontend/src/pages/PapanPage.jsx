@@ -1,17 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CompetitionService } from '../services/competitionService';
+import { UserService } from '../services/userService';
 import { extractErrorMessage } from '../services/errorUtils';
-import { daysUntil, formatDateID, stubFor } from '../utils/format';
+import { decorateCompetition, parseHash } from '../utils/format';
 import TicketCard from '../components/TicketCard';
 import CompetitionModal from '../components/CompetitionModal';
 
 const PREVIEW_COUNT = 4;
 
-export default function PapanPage() {
+export default function PapanPage({ hash }) {
   const [items, setItems] = useState([]);
+  const [leaderboard, setLeaderboard] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [openId, setOpenId] = useState(null);
+  const [deepLinkedItem, setDeepLinkedItem] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -19,8 +22,14 @@ export default function PapanPage() {
       setLoading(true);
       setError(null);
       try {
-        const result = await CompetitionService.getAll({ size: PREVIEW_COUNT + 1 });
-        if (!cancelled) setItems(result.data || []);
+        const [compResult, lbResult] = await Promise.all([
+          CompetitionService.getAll({ size: PREVIEW_COUNT + 1 }),
+          UserService.getLeaderboard().catch(() => []),
+        ]);
+        if (!cancelled) {
+          setItems(compResult.data || []);
+          setLeaderboard(Array.isArray(lbResult) ? lbResult.slice(0, 5) : []);
+        }
       } catch (err) {
         if (!cancelled) setError(extractErrorMessage(err));
       } finally {
@@ -30,25 +39,47 @@ export default function PapanPage() {
     return () => { cancelled = true; };
   }, []);
 
-  const decorated = useMemo(() => {
-    return items.map((c) => {
-      const days = daysUntil(c.registrationDeadline);
-      const stub = stubFor(days);
-      return {
-        ...c,
-        days,
-        stubText: stub.text,
-        stubColor: stub.color,
-        stubSub: stub.sub,
-        deadlineFmt: formatDateID(c.registrationDeadline),
-        eventFmt: c.eventDate ? formatDateID(c.eventDate) : 'Belum ditentukan',
-      };
-    });
-  }, [items]);
+  // Dukung deep link dari notifikasi: #/papan?competition=<id>
+  useEffect(() => {
+    const { params } = parseHash(hash);
+    const compId = params.get('competition');
+    if (!compId) return;
+    let cancelled = false;
+    setOpenId(compId);
+    const foundLocally = items.find((c) => c.id === compId);
+    if (foundLocally) {
+      setDeepLinkedItem(null);
+      return;
+    }
+    CompetitionService.getById(compId)
+      .then((item) => {
+        if (!cancelled) setDeepLinkedItem(item);
+      })
+      .catch(() => {
+        if (!cancelled) setDeepLinkedItem(null);
+      });
+    return () => { cancelled = true; };
+  }, [hash, items]);
 
+  const decorated = useMemo(() => items.map(decorateCompetition), [items]);
   const featured = decorated.find((c) => c.days >= 0) || decorated[0] || null;
   const preview = decorated.filter((c) => c.id !== featured?.id).slice(0, PREVIEW_COUNT);
-  const openItem = decorated.find((c) => c.id === openId) || null;
+  const openItem = useMemo(() => {
+    if (!openId) return null;
+    const local = decorated.find((c) => c.id === openId);
+    if (local) return local;
+    if (deepLinkedItem && deepLinkedItem.id === openId) return decorateCompetition(deepLinkedItem);
+    return null;
+  }, [decorated, deepLinkedItem, openId]);
+
+  const closeModal = () => {
+    setOpenId(null);
+    setDeepLinkedItem(null);
+    const { path, params } = parseHash(hash);
+    if (params.has('competition')) {
+      window.location.hash = path;
+    }
+  };
 
   return (
     <>
@@ -61,7 +92,7 @@ export default function PapanPage() {
           Semua lomba kampus, dalam satu papan.
         </h1>
         <p className="m-0 mb-7 text-base text-muted max-w-[560px]">
-          Cari lomba sesuai minatmu, cek deadline pendaftaran, dan langsung ambil "tiket"-nya sebelum kehabisan waktu.
+          Cari lomba sesuai minatmu, cek deadline pendaftaran, dan langsung ambil &quot;tiket&quot;-nya sebelum kehabisan waktu.
         </p>
 
         {featured && !loading && (
@@ -72,7 +103,7 @@ export default function PapanPage() {
       <section className="max-w-[1180px] mx-auto w-full px-6 pb-20 flex-1">
         <div className="flex items-center justify-between gap-3.5 flex-wrap border-t-[1.5px] border-dashed border-line pt-5 mb-5">
           <h2 className="m-0 font-serif font-semibold text-2xl text-navy">Daftar Lomba</h2>
-          <span className="font-mono text-xs text-muted">Terbaru</span>
+          <span className="font-mono text-xs text-muted">Deadline Terdekat</span>
         </div>
 
         {error && (
@@ -106,9 +137,30 @@ export default function PapanPage() {
             </a>
           </div>
         )}
+
+        {leaderboard.length > 0 && (
+          <div className="mt-14 border-t-[1.5px] border-dashed border-line pt-7">
+            <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
+              <h2 className="m-0 font-serif font-semibold text-2xl text-navy">Kontributor Teraktif</h2>
+              <span className="font-mono text-[11px] uppercase tracking-[.06em] text-muted">Berdasarkan lomba disetujui</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {leaderboard.map((entry, idx) => (
+                <div key={entry.username} className="bg-card border-[1.5px] border-navy rounded-[4px] px-4 py-3.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-mono text-[10px] uppercase text-muted">#{idx + 1} · {entry.role}</div>
+                    <div className="font-serif font-semibold text-sm text-navy truncate">{entry.firstName} {entry.lastName}</div>
+                    <div className="font-mono text-[11px] text-muted truncate">@{entry.username}</div>
+                  </div>
+                  <span className="font-mono text-sm font-semibold text-green shrink-0">{entry.approvedCount}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
-      {openItem && <CompetitionModal item={openItem} onClose={() => setOpenId(null)} />}
+      {openItem && <CompetitionModal item={openItem} onClose={closeModal} />}
     </>
   );
 }

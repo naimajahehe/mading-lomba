@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { CompetitionService } from '../services/competitionService';
 import { extractErrorMessage } from '../services/errorUtils';
-import { CATEGORY_LABELS, FEE_LABELS, FORMAT_LABELS, LEVEL_LABELS } from '../utils/format';
+import { CATEGORY_LABELS, FEE_LABELS, FORMAT_LABELS, LEVEL_LABELS, toLocalISODate } from '../utils/format';
 import PosterDropzone from '../components/PosterDropzone';
 
 const inputClass = 'w-full border-[1.5px] border-navy rounded-[3px] bg-white px-3 py-2.5 font-sans text-sm text-navy';
@@ -28,26 +28,32 @@ const EMPTY_FORM = {
 };
 
 export default function UnggahPage() {
-  const { isLoggedIn } = useAuth();
+  const { isLoggedIn, loading: authLoading } = useAuth();
   const [form, setForm] = useState(EMPTY_FORM);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
 
+  const todayMin = toLocalISODate(new Date());
   const update = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
 
+  // Selaras dengan CompetitionValidation.CREATE di backend (requirements & registrationLink opsional)
   const canSubmit =
-    form.title.trim() && form.category && form.organizer.trim() && form.registrationDeadline &&
-    form.description.trim() && form.requirements.trim() && form.registrationLink.trim();
+    form.title.trim().length >= 5 &&
+    form.category &&
+    form.organizer.trim().length >= 3 &&
+    form.registrationDeadline &&
+    form.description.trim().length >= 20;
 
   const submit = async (e) => {
     e.preventDefault();
     if (!canSubmit) {
-      setError('Lengkapi semua kolom wajib (bertanda *).');
+      setError('Lengkapi kolom wajib (*): judul min. 5 karakter, penyelenggara min. 3 karakter, deadline, dan deskripsi min. 20 karakter.');
       return;
     }
     setLoading(true);
     setError(null);
+    setSuccess(false);
     try {
       const payload = {
         title: form.title.trim(),
@@ -55,9 +61,9 @@ export default function UnggahPage() {
         category: form.category,
         organizer: form.organizer.trim(),
         registrationDeadline: form.registrationDeadline,
-        registrationLink: form.registrationLink.trim(),
-        requirements: form.requirements.trim(),
       };
+      if (form.requirements.trim()) payload.requirements = form.requirements.trim();
+      if (form.registrationLink.trim()) payload.registrationLink = form.registrationLink.trim();
       if (form.eventDate) payload.eventDate = form.eventDate;
       if (form.prize.trim()) payload.prize = form.prize.trim();
       if (form.fee) payload.fee = form.fee;
@@ -78,6 +84,10 @@ export default function UnggahPage() {
       setLoading(false);
     }
   };
+
+  if (authLoading) {
+    return <section className="max-w-[760px] mx-auto w-full px-6 py-16 flex-1 text-center font-mono text-sm text-muted">Memuat sesi…</section>;
+  }
 
   if (!isLoggedIn) {
     return (
@@ -111,7 +121,7 @@ export default function UnggahPage() {
 
       <form onSubmit={submit} className="bg-card border-[1.5px] border-navy rounded-[4px] p-7 flex flex-col gap-4.5">
         <div>
-          <span className={labelClass}>Judul lomba *</span>
+          <span className={labelClass}>Judul lomba * (min. 5 karakter)</span>
           <input className={inputClass} placeholder="mis. Lomba Esai Nasional 2026" value={form.title} onChange={update('title')} />
         </div>
 
@@ -125,16 +135,16 @@ export default function UnggahPage() {
             </select>
           </div>
           <div>
-            <span className={labelClass}>Penyelenggara *</span>
+            <span className={labelClass}>Penyelenggara * (min. 3 karakter)</span>
             <input className={inputClass} placeholder="mis. BEM Fakultas Teknik" value={form.organizer} onChange={update('organizer')} />
           </div>
           <div>
             <span className={labelClass}>Deadline daftar *</span>
-            <input type="date" className={monoInputClass} value={form.registrationDeadline} onChange={update('registrationDeadline')} />
+            <input type="date" min={todayMin} className={monoInputClass} value={form.registrationDeadline} onChange={update('registrationDeadline')} />
           </div>
           <div>
             <span className={labelClass}>Tanggal acara</span>
-            <input type="date" className={monoInputClass} value={form.eventDate} onChange={update('eventDate')} />
+            <input type="date" min={todayMin} className={monoInputClass} value={form.eventDate} onChange={update('eventDate')} />
           </div>
         </div>
 
@@ -184,17 +194,17 @@ export default function UnggahPage() {
         </div>
 
         <div>
-          <span className={labelClass}>Deskripsi *</span>
+          <span className={labelClass}>Deskripsi * (min. 20 karakter)</span>
           <textarea rows={4} className={inputClass + ' resize-y'} placeholder="Jelaskan lomba secara singkat: format, babak, siapa yang bisa ikut…" value={form.description} onChange={update('description')} />
         </div>
 
         <div>
-          <span className={labelClass}>Syarat peserta *</span>
+          <span className={labelClass}>Syarat peserta (opsional)</span>
           <textarea rows={3} className={inputClass + ' resize-y'} placeholder="mis. Tim 2–4 orang, mahasiswa aktif D3/S1…" value={form.requirements} onChange={update('requirements')} />
         </div>
 
         <div>
-          <span className={labelClass}>Link pendaftaran *</span>
+          <span className={labelClass}>Link pendaftaran (opsional, https://…)</span>
           <input className={monoInputClass} placeholder="https://…" value={form.registrationLink} onChange={update('registrationLink')} />
         </div>
 

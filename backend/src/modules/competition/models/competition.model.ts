@@ -107,6 +107,10 @@ const competitionSchema = new mongoose.Schema<CompetitionTypes>({
 
 // Index untuk query feed: lomba approved diurutkan deadline terdekat
 competitionSchema.index({ status: 1, registrationDeadline: 1 });
+// Index untuk query kiriman saya, kategori, dan audit moderasi
+competitionSchema.index({ author: 1, status: 1, createdAt: -1 });
+competitionSchema.index({ status: 1, category: 1 });
+competitionSchema.index({ reviewedAt: -1 });
 // Index full-text search: judul, deskripsi, penyelenggara (lihat CompetitionService.getAll)
 competitionSchema.index({ title: 'text', description: 'text', organizer: 'text' });
 

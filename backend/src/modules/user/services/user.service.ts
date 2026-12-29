@@ -6,8 +6,14 @@ import bcrypt from "bcrypt";
 import UserModel from "../models/user.model";
 import Session from "../../auth/models/session.model";
 import CompetitionModel from "../../competition/models/competition.model";
-import {userResponse} from "../responses/user.response";
-import type {UserResponse, UserTypes, UserUpdatePasswordRequest, UserUpdateRequest} from "../../../types/user.types";
+import {publicUserResponse, userResponse} from "../responses/user.response";
+import type {
+    PublicUserResponse,
+    UserResponse,
+    UserTypes,
+    UserUpdatePasswordRequest,
+    UserUpdateRequest
+} from "../../../types/user.types";
 import type {Pageable} from "../../../types/common.types";
 import {ResponseError} from "../../../errors/response-error";
 import {Validation} from "../../../validations/validation";
@@ -27,18 +33,16 @@ export class UserService {
         return userResponse(user);
     }
 
-    /** Endpoint ini publik (tanpa auth) — WAJIB lewat userResponse() agar password hash & verificationCode tidak pernah bocor. */
-    static async getUsername(username: string): Promise<UserResponse> {
-        const user = await UserModel.findOne({ username: username});
+    /** Endpoint publik (tanpa auth) — lewat publicUserResponse() agar email & PII tidak bocor. */
+    static async getUsername(username: string): Promise<PublicUserResponse> {
+        const user = await UserModel.findOne({ username: username.trim() });
         if (!user) throw new ResponseError(404, 'User not found');
-        return userResponse(user);
+        return publicUserResponse(user);
     }
 
     /**
      * Update profil user (partial update).
-     * Email & password sengaja tidak bisa diubah di sini:
-     * - email terikat status verifikasi
-     * - password punya endpoint sendiri (butuh password lama)
+     * Email & password sengaja tidak bisa diubah di sini.
      */
     static async update(userId: Types.ObjectId, request: UserUpdateRequest): Promise<UserResponse> {
         const updateRequest: UserUpdateRequest = Validation.validate(UserValidation.UPDATE, request);
@@ -50,7 +54,6 @@ export class UserService {
             if (exists) throw new ResponseError(400, 'Username already exists');
         }
 
-        // Hanya field yang dikirim yang berubah
         Object.assign(user, updateRequest);
         await user.save();
 
@@ -59,30 +62,35 @@ export class UserService {
 
     /**
      * Ganti password — wajib memverifikasi password lama terlebih dahulu.
-     * Setelah berhasil, SEMUA sesi (refresh token) user dicabut agar
-     * perangkat lain yang mungkin diretas harus login ulang.
+     * Setelah berhasil, SEMUA sesi (refresh token) user dicabut.
      */
     static async updatePassword(userId: Types.ObjectId, request: UserUpdatePasswordRequest): Promise<void> {
         const passwordRequest: UserUpdatePasswordRequest = Validation.validate(UserValidation.UPDATE_PASSWORD, request);
         const user = await this.findById(userId);
 
-        // Akun Google yang belum pernah set password tidak punya password lama untuk dicocokkan
-        if (!user.password) throw new ResponseError(400, 'Account has no password set, this is a Google-linked account');
+        if (!user.password) {
+            throw new ResponseError(400, 'Account has no password set, this is a Google-linked account');
+        }
 
-        // Password lama harus cocok — bukti pemilik akun yang sah
         const isMatch: boolean = await bcrypt.compare(passwordRequest.oldPassword, user.password);
         if (!isMatch) throw new ResponseError(400, 'Old password is incorrect');
 
         user.password = await bcrypt.hash(passwordRequest.newPassword, 10);
         await user.save();
 
-        // Cabut semua sesi login: perangkat lain wajib login ulang dengan password baru
         await Session.deleteMany({ user: user._id });
     }
 
-    /** Ubah role user — dipanggil hanya setelah controller memverifikasi requester adalah admin. */
-    static async updateRole(targetUserId: string, role: string): Promise<UserResponse> {
+    /** Ubah role user — admin-only; mencegah admin menurunkan role dirinya sendiri. */
+    static async updateRole(targetUserId: string, role: string, requesterId?: Types.ObjectId): Promise<UserResponse> {
         const validated = Validation.validate(UserValidation.UPDATE_ROLE, { role });
+        if (!Types.ObjectId.isValid(targetUserId)) {
+            throw new ResponseError(404, 'User not found');
+        }
+        if (requesterId && String(requesterId) === targetUserId && validated.role !== 'admin') {
+            throw new ResponseError(400, 'Admin tidak dapat menurunkan role dirinya sendiri');
+        }
+
         const user = await UserModel.findById(targetUserId);
         if (!user) throw new ResponseError(404, 'User not found');
 

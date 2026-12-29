@@ -19,9 +19,14 @@ export interface UserTypes {
     gender: "male" | "female" | null;
     role: UserRole;
     isVerified: boolean;
+    // Kode reset password 6 digit; null jika tidak sedang reset (sekali pakai)
     verificationCode: number | null;
-    // id akun Google (sub claim); null untuk akun yang dibuat lewat register manual
-    googleId: string | null;
+    verificationCodeExpiresAt: Date | null;
+    verificationCodeAttempts: number;
+    // jti token reset password aktif (sekali pakai, dihapus setelah reset berhasil)
+    resetTokenJti?: string | null;
+    // id akun Google (sub claim); undefined/tidak diset untuk akun register manual
+    googleId?: string | null;
 }
 
 /** Bentuk response data user yang aman dikirim ke client (tanpa password). */
@@ -34,8 +39,19 @@ export interface UserResponse {
     gender: "male" | "female" | null;
     role: UserRole;
     isVerified: boolean;
-    // true jika akun terhubung ke Google — dipakai frontend untuk sembunyikan form ganti password
+    // true jika akun terhubung ke Google
     hasGoogleLinked: boolean;
+    // true jika akun sudah memiliki password lokal — dipakai frontend untuk form ubah password
+    hasPassword: boolean;
+}
+
+/** Bentuk response profil publik (GET /api/users/:username) — tanpa PII seperti email/gender. */
+export interface PublicUserResponse {
+    id: string;
+    firstName: string;
+    lastName: string;
+    username: string;
+    role: UserRole;
 }
 
 /** Body update profil — semua field opsional, minimal satu harus diisi. */
@@ -53,10 +69,7 @@ export interface UserUpdatePasswordRequest {
     confirmPassword: string;
 }
 
-/** Request Express yang sudah membawa data user (diisi oleh auth-middleware). */
+/** Request Express yang sudah membawa data user lengkap (diisi oleh auth-middleware). */
 export interface UserRequest extends Request {
-    user?: {
-        _id: Types.ObjectId,
-        email: string
-    }
+    user?: UserTypes;
 }

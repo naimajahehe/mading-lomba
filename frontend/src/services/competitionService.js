@@ -13,6 +13,11 @@ export const CompetitionService = {
     return response.data.data;
   },
 
+  getById: async (id) => {
+    const response = await api.get(`/competitions/${id}`);
+    return response.data.data;
+  },
+
   create: async (payload) => {
     const response = await api.post('/competitions', payload);
     return response.data.data;
@@ -23,11 +28,7 @@ export const CompetitionService = {
     return response.data.data;
   },
 
-  /**
-   * Fetch every matching competition across all pages (the backend caps `size`
-   * at 100 per request, so a single request can silently miss items once the
-   * collection grows past that).
-   */
+  /** Fetch every matching competition across pages (e.g. for Calendar / Admin Queue). */
   getAllUnpaged: async (params = {}) => {
     let page = 1;
     let all = [];
@@ -41,14 +42,10 @@ export const CompetitionService = {
     return all;
   },
 
-  /**
-   * There is no "mine" endpoint on the backend. Fetch every status and filter
-   * client-side by author username (backend returns `author` as the populated
-   * username string — see backend/src/modules/competition/responses/competition.response.ts).
-   */
-  getMine: async (username) => {
-    const all = await CompetitionService.getAllUnpaged({ status: 'all' });
-    return all.filter((c) => c.author === username);
+  /** Ambil daftar lomba kiriman user yang sedang login langsung dari endpoint dedicated GET /competitions/mine. */
+  getMine: async (params = {}) => {
+    const response = await api.get('/competitions/mine', { params: { page: 1, size: 100, ...params } });
+    return response.data.data?.data ?? [];
   },
 
   approve: async (id) => {

@@ -67,6 +67,7 @@ const achievementSchema = new mongoose.Schema<AchievementTypes>({
 })
 
 achievementSchema.index({status: 1, createdAt: -1});
+achievementSchema.index({author: 1, status: 1});
 
 const AchievementModel = mongoose.model("Achievement", achievementSchema);
 

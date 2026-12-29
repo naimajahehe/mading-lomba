@@ -27,8 +27,3 @@ textarea::placeholder {
   outline: 2.5px solid #C0453A;
   outline-offset: 2px;
 }
-
-@keyframes chTicker {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}

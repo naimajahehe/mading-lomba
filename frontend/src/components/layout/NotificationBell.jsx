@@ -44,8 +44,17 @@ export default function NotificationBell() {
   useEffect(() => {
     if (!isLoggedIn) return undefined;
     load();
-    const interval = setInterval(load, POLL_MS);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') load();
+    }, POLL_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') load();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [isLoggedIn, load]);
 
   useEffect(() => {

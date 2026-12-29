@@ -27,9 +27,12 @@ const ChatWidget = forwardRef(function ChatWidget(_props, ref) {
     toggle: () => setOpen((o) => !o),
   }));
 
+  const modelsLoadedRef = useRef(false);
+
   useEffect(() => {
-    // Pick a real model from the server instead of hardcoding a name/tag that
-    // might not exist — prefer gemma4 if present, else just take the first one.
+    // Lazy-load daftar model Ollama hanya saat user benar-benar membuka widget chat
+    if (!open || modelsLoadedRef.current) return;
+    modelsLoadedRef.current = true;
     ChatService.getModels()
       .then((models) => {
         if (!models.length) return;
@@ -37,9 +40,9 @@ const ChatWidget = forwardRef(function ChatWidget(_props, ref) {
         setModel((gemma4 || models[0]).name);
       })
       .catch(() => {
-        // keep FALLBACK_MODEL — server might be temporarily unreachable
+        // biarkan FALLBACK_MODEL jika server Ollama sedang tidak terjangkau
       });
-  }, []);
+  }, [open]);
 
   const send = async () => {
     const text = input.trim();

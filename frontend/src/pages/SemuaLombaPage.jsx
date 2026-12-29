@@ -1,12 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CompetitionService } from '../services/competitionService';
 import { extractErrorMessage } from '../services/errorUtils';
 import {
-  daysUntil,
-  formatDateID,
-  stubFor,
+  decorateCompetition,
   categoryLabel,
   CATEGORY_LABELS,
+  parseHash,
 } from '../utils/format';
 import TicketCard from '../components/TicketCard';
 import CompetitionModal from '../components/CompetitionModal';
@@ -21,10 +20,9 @@ const categoryBtn = (active) =>
   (active ? 'bg-navy text-cream border-navy' : 'bg-transparent text-navy border-navy hover:bg-navy hover:text-cream');
 
 const CATEGORY_KEYS = Object.keys(CATEGORY_LABELS);
-
 const EMPTY_FILTERS = { q: '', category: 'Semua', closingOnly: false, fee: '', format: '', level: '' };
 
-export default function SemuaLombaPage() {
+export default function SemuaLombaPage({ hash }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
@@ -33,6 +31,9 @@ export default function SemuaLombaPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
   const [openId, setOpenId] = useState(null);
+  const [deepLinkedItem, setDeepLinkedItem] = useState(null);
+  // Request generation counter untuk mencegah race condition antara loadMore dan perubahan filter
+  const reqVersionRef = useRef(0);
 
   const buildParams = (targetPage) => {
     const params = { page: targetPage, size: PAGE_SIZE };
@@ -46,6 +47,7 @@ export default function SemuaLombaPage() {
   };
 
   useEffect(() => {
+    const version = ++reqVersionRef.current;
     let cancelled = false;
     const timer = setTimeout(async () => {
       setLoading(true);
@@ -53,52 +55,76 @@ export default function SemuaLombaPage() {
       setPage(1);
       try {
         const result = await CompetitionService.getAll(buildParams(1));
-        if (!cancelled) {
+        if (!cancelled && reqVersionRef.current === version) {
           setItems(result.data || []);
           setTotal(result.paging?.total ?? 0);
         }
       } catch (err) {
-        if (!cancelled) setError(extractErrorMessage(err));
+        if (!cancelled && reqVersionRef.current === version) setError(extractErrorMessage(err));
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && reqVersionRef.current === version) setLoading(false);
       }
     }, 300);
     return () => { cancelled = true; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters]);
 
+  // Dukung deep link share URL: #/lomba?competition=<id>
+  useEffect(() => {
+    const { params } = parseHash(hash);
+    const compId = params.get('competition');
+    if (!compId) return;
+    let cancelled = false;
+    setOpenId(compId);
+    if (items.some((c) => c.id === compId)) {
+      setDeepLinkedItem(null);
+      return;
+    }
+    CompetitionService.getById(compId)
+      .then((item) => {
+        if (!cancelled) setDeepLinkedItem(item);
+      })
+      .catch(() => {
+        if (!cancelled) setDeepLinkedItem(null);
+      });
+    return () => { cancelled = true; };
+  }, [hash, items]);
+
   const loadMore = async () => {
+    const version = reqVersionRef.current;
     setLoadingMore(true);
     try {
       const nextPage = page + 1;
       const result = await CompetitionService.getAll(buildParams(nextPage));
+      if (reqVersionRef.current !== version) return;
       setItems((list) => [...list, ...(result.data || [])]);
       setTotal(result.paging?.total ?? total);
       setPage(nextPage);
     } catch (err) {
-      setError(extractErrorMessage(err));
+      if (reqVersionRef.current === version) setError(extractErrorMessage(err));
     } finally {
-      setLoadingMore(false);
+      if (reqVersionRef.current === version) setLoadingMore(false);
     }
   };
 
-  const decorated = useMemo(() => {
-    return items.map((c) => {
-      const days = daysUntil(c.registrationDeadline);
-      const stub = stubFor(days);
-      return {
-        ...c,
-        days,
-        stubText: stub.text,
-        stubColor: stub.color,
-        stubSub: stub.sub,
-        deadlineFmt: formatDateID(c.registrationDeadline),
-        eventFmt: c.eventDate ? formatDateID(c.eventDate) : 'Belum ditentukan',
-      };
-    });
-  }, [items]);
+  const decorated = useMemo(() => items.map(decorateCompetition), [items]);
+  const openItem = useMemo(() => {
+    if (!openId) return null;
+    const local = decorated.find((c) => c.id === openId);
+    if (local) return local;
+    if (deepLinkedItem && deepLinkedItem.id === openId) return decorateCompetition(deepLinkedItem);
+    return null;
+  }, [decorated, deepLinkedItem, openId]);
 
-  const openItem = decorated.find((c) => c.id === openId) || null;
+  const closeModal = () => {
+    setOpenId(null);
+    setDeepLinkedItem(null);
+    const { path, params } = parseHash(hash);
+    if (params.has('competition')) {
+      window.location.hash = path;
+    }
+  };
+
   const hasMore = items.length < total;
   const update = (patch) => setFilters((f) => ({ ...f, ...patch }));
 
@@ -124,11 +150,11 @@ export default function SemuaLombaPage() {
             <div className="bg-card border-[1.5px] border-navy rounded-[4px] p-4.5">
               <span className={labelClass}>Kategori</span>
               <div className="flex flex-col gap-1.5">
-                <button className={categoryBtn(filters.category === 'Semua')} onClick={() => update({ category: 'Semua' })}>
+                <button type="button" className={categoryBtn(filters.category === 'Semua')} onClick={() => update({ category: 'Semua' })}>
                   Semua
                 </button>
                 {CATEGORY_KEYS.map((key) => (
-                  <button key={key} className={categoryBtn(filters.category === key)} onClick={() => update({ category: key })}>
+                  <button key={key} type="button" className={categoryBtn(filters.category === key)} onClick={() => update({ category: key })}>
                     {categoryLabel(key)}
                   </button>
                 ))}
@@ -160,6 +186,7 @@ export default function SemuaLombaPage() {
             </div>
 
             <button
+              type="button"
               onClick={() => update({ closingOnly: !filters.closingOnly })}
               className={
                 'font-mono text-[11.5px] tracking-[.03em] uppercase px-3.5 py-2.5 border-[1.5px] rounded-[3px] cursor-pointer transition-colors ' +
@@ -171,6 +198,7 @@ export default function SemuaLombaPage() {
 
             {(filters.q || filters.category !== 'Semua' || filters.closingOnly || filters.fee || filters.format || filters.level) && (
               <button
+                type="button"
                 onClick={() => setFilters(EMPTY_FILTERS)}
                 className="font-mono text-[11px] text-muted underline bg-transparent border-none cursor-pointer text-left"
               >
@@ -208,6 +236,7 @@ export default function SemuaLombaPage() {
             {!loading && hasMore && (
               <div className="text-center mt-8">
                 <button
+                  type="button"
                   onClick={loadMore}
                   disabled={loadingMore}
                   className="font-mono text-xs tracking-[.04em] uppercase px-6 py-3 border-[1.5px] border-navy rounded-[3px] bg-transparent text-navy hover:bg-navy hover:text-cream transition-colors cursor-pointer disabled:opacity-50"
@@ -220,7 +249,7 @@ export default function SemuaLombaPage() {
         </div>
       </section>
 
-      {openItem && <CompetitionModal item={openItem} onClose={() => setOpenId(null)} />}
+      {openItem && <CompetitionModal item={openItem} onClose={closeModal} />}
     </>
   );
 }

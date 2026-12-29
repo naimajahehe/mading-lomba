@@ -3,12 +3,13 @@ import { useAuth } from '../../context/AuthContext';
 import NotificationBell from './NotificationBell';
 import NavDrawer from './NavDrawer';
 
-export default function Header() {
+export default function Header({ currentHash: propHash }) {
   const { isLoggedIn, isAdmin, role } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
 
   const navItems = [
     ['#/papan', 'Papan'],
+    ['#/lomba', 'Semua Lomba'],
     ['#/kalender', 'Kalender'],
     ['#/fame', 'Wall of Fame'],
     ['#/cari-tim', 'Cari Tim'],
@@ -17,7 +18,8 @@ export default function Header() {
   if (isLoggedIn) navItems.push(['#/kiriman', 'Kiriman Saya']);
   if (isAdmin) navItems.push(['#/admin', 'Moderasi']);
 
-  const currentHash = typeof window !== 'undefined' ? (window.location.hash || '#/papan') : '#/papan';
+  const rawHash = propHash || (typeof window !== 'undefined' ? (window.location.hash || '#/papan') : '#/papan');
+  const currentHash = rawHash.split('?')[0] || '#/papan';
 
   return (
     <header className="sticky top-0 z-50 bg-cream border-b-2 border-navy">

@@ -11,9 +11,13 @@ export interface ApiResponse<T> {
     errors: string | string[] | null;
 }
 
-/** Payload yang disimpan di dalam JWT (id user + klaim standar JWT). */
+/** Tujuan token JWT agar access/refresh/verify/reset tidak bisa saling disalahgunakan. */
+export type TokenPurpose = 'access' | 'refresh' | 'verify-email' | 'reset-password';
+
+/** Payload yang disimpan di dalam JWT (id user + purpose + klaim standar JWT). */
 export interface TokenPayload extends JwtPayload {
     id: string;
+    purpose?: TokenPurpose;
 }
 
 export interface Pageable<T> {

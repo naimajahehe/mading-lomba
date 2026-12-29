@@ -1,15 +1,21 @@
 {
-  "openapi": "3.0.0",
+  "openapi": "3.0.3",
   "info": {
     "title": "CampusHub API",
-    "version": "1.0.0",
-    "description": "OpenAPI documentation for CampusHub backend services (auth, users, competitions)."
+    "version": "2.0.0",
+    "description": "Dokumentasi OpenAPI lengkap untuk seluruh modul backend CampusHub (Mading Lomba). Autentikasi mendukung header `X-API-TOKEN` maupun `Authorization: Bearer <token>`."
   },
   "servers": [
-    { "url": "http://localhost:3000", "description": "Local dev server" }
+    { "url": "http://localhost:4000", "description": "Local dev server" }
   ],
   "components": {
     "securitySchemes": {
+      "apiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-TOKEN",
+        "description": "Access token JWT (purpose: access)"
+      },
       "bearerAuth": {
         "type": "http",
         "scheme": "bearer",
@@ -23,57 +29,53 @@
           "success": { "type": "boolean" },
           "message": { "type": "string" },
           "data": {},
-          "errors": {}
+          "errors": { "nullable": true }
         }
       },
       "RegisterRequest": {
         "type": "object",
-        "required": ["firstName","lastName","email","username","password","confirmPassword","gender"],
+        "required": ["firstName", "lastName", "email", "username", "password", "confirmPassword", "gender"],
         "properties": {
-          "firstName": { "type": "string" },
-          "lastName": { "type": "string" },
+          "firstName": { "type": "string", "minLength": 3, "maxLength": 100 },
+          "lastName": { "type": "string", "minLength": 3, "maxLength": 100 },
           "email": { "type": "string", "format": "email" },
-          "username": { "type": "string" },
-          "password": { "type": "string" },
-          "confirmPassword": { "type": "string" },
-          "gender": { "type": "string", "enum": ["male","female"] }
+          "username": { "type": "string", "minLength": 5, "maxLength": 100 },
+          "password": { "type": "string", "minLength": 8, "maxLength": 100 },
+          "confirmPassword": { "type": "string", "minLength": 8, "maxLength": 100 },
+          "gender": { "type": "string", "enum": ["male", "female"] }
         }
       },
       "LoginRequest": {
         "type": "object",
-        "required": ["username","password"],
-        "properties": { "username": { "type": "string" }, "password": { "type": "string" } }
+        "required": ["username", "password"],
+        "properties": {
+          "username": { "type": "string" },
+          "password": { "type": "string" }
+        }
       },
       "GoogleLoginRequest": {
         "type": "object",
         "required": ["idToken"],
-        "properties": { "idToken": { "type": "string", "description": "ID token dari Google Identity Services (frontend)" } }
-      },
-      "AuthResponseData": {
-        "type": "object",
         "properties": {
-          "id": { "type": "string" },
-          "username": { "type": "string" },
-          "email": { "type": "string" },
-          "accessToken": { "type": "string" },
-          "refreshToken": { "type": "string" }
+          "idToken": { "type": "string" }
         }
       },
-      "RefreshTokenRequest": { "type":"object", "required":["refreshToken"], "properties":{ "refreshToken": {"type":"string"} } },
-      "RefreshTokenResponseData": { "type":"object", "properties":{ "token": {"type":"string"} } },
-      "VerifyCodeRequest": { "type":"object", "required":["verificationCode"], "properties":{ "verificationCode": {"type":"integer"} } },
-      "ResetPasswordRequest": { "type":"object", "required":["password","confirmPassword"], "properties":{ "password": {"type":"string"}, "confirmPassword": {"type":"string"} } },
-      "UserResponse": {
+      "RefreshTokenRequest": {
         "type": "object",
+        "required": ["refreshToken"],
+        "properties": { "refreshToken": { "type": "string" } }
+      },
+      "VerifyCodeRequest": {
+        "type": "object",
+        "required": ["verificationCode"],
+        "properties": { "verificationCode": { "type": "integer", "minimum": 100000, "maximum": 999999 } }
+      },
+      "ResetPasswordRequest": {
+        "type": "object",
+        "required": ["password", "confirmPassword"],
         "properties": {
-          "id": { "type": "string" },
-          "firstName": { "type": "string" },
-          "lastName": { "type": "string" },
-          "email": { "type": "string" },
-          "username": { "type": "string" },
-          "gender": { "type": "string" },
-          "role": { "type": "string" },
-          "isVerified": { "type": "boolean" }
+          "password": { "type": "string", "minLength": 8 },
+          "confirmPassword": { "type": "string", "minLength": 8 }
         }
       },
       "UserUpdateRequest": {
@@ -82,157 +84,228 @@
           "firstName": { "type": "string" },
           "lastName": { "type": "string" },
           "username": { "type": "string" },
-          "gender": { "type": "string", "enum": ["male","female"] }
+          "gender": { "type": "string", "enum": ["male", "female"] }
         }
       },
       "UpdatePasswordRequest": {
         "type": "object",
+        "required": ["oldPassword", "newPassword", "confirmPassword"],
         "properties": {
           "oldPassword": { "type": "string" },
-          "newPassword": { "type": "string" },
-          "confirmPassword": { "type": "string" }
-        }
-      },
-      "Competition": {
-        "type": "object",
-        "properties": {
-          "id": { "type": "string" },
-          "title": { "type": "string" },
-          "description": { "type": "string" },
-          "category": { "type": "string" },
-          "organizer": { "type": "string" },
-          "registrationDeadline": { "type": "string", "format": "date-time" },
-          "eventDate": { "type": "string", "format": "date-time" },
-          "prize": { "type": "string" },
-          "requirements": { "type": "string" },
-          "registrationLink": { "type": "string" },
-          "status": { "type": "string" },
-          "author": { "type": "string" },
-          "createdAt": { "type": "string", "format": "date-time" }
+          "newPassword": { "type": "string", "minLength": 8 },
+          "confirmPassword": { "type": "string", "minLength": 8 }
         }
       },
       "CompetitionCreateRequest": {
         "type": "object",
-        "required": ["title","description","category"],
+        "required": ["title", "description", "category", "organizer", "registrationDeadline"],
         "properties": {
-          "title": { "type": "string" },
-          "description": { "type": "string" },
-          "category": { "type": "string" },
-          "organizer": { "type": "string" },
+          "title": { "type": "string", "minLength": 5 },
+          "description": { "type": "string", "minLength": 20 },
+          "category": { "type": "string", "enum": ["akademik", "teknologi", "seni", "olahraga", "bisnis", "lainnya"] },
+          "organizer": { "type": "string", "minLength": 3 },
           "registrationDeadline": { "type": "string", "format": "date-time" },
           "eventDate": { "type": "string", "format": "date-time" },
           "prize": { "type": "string" },
           "requirements": { "type": "string" },
-          "registrationLink": { "type": "string" }
+          "registrationLink": { "type": "string", "format": "uri" },
+          "posterUrl": { "type": "string", "format": "uri" },
+          "fee": { "type": "string", "enum": ["gratis", "berbayar"] },
+          "format": { "type": "string", "enum": ["online", "offline", "hybrid"] },
+          "level": { "type": "string", "enum": ["kampus", "regional", "nasional", "internasional"] },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "location": { "type": "string" }
         }
       },
-      "PageableCompetitionResponse": {
+      "RejectRequest": {
         "type": "object",
+        "required": ["rejectionReason"],
         "properties": {
-          "data": { "type": "array", "items": { "$ref": "#/components/schemas/Competition" } },
-          "paging": { "type": "object", "properties": { "page": { "type": "integer" }, "size": { "type": "integer" }, "total": { "type": "integer" } } }
+          "rejectionReason": { "type": "string", "minLength": 5, "maxLength": 500 }
+        }
+      },
+      "AchievementCreateRequest": {
+        "type": "object",
+        "required": ["title", "teamOrUser", "rank", "year", "prodi"],
+        "properties": {
+          "title": { "type": "string" },
+          "teamOrUser": { "type": "string" },
+          "rank": { "type": "string" },
+          "year": { "type": "integer" },
+          "prodi": { "type": "string" },
+          "proofUrl": { "type": "string", "format": "uri" },
+          "repoUrl": { "type": "string", "format": "uri" },
+          "demoUrl": { "type": "string", "format": "uri" }
+        }
+      },
+      "TeamPostCreateRequest": {
+        "type": "object",
+        "required": ["title", "description", "rolesNeeded", "contactInfo"],
+        "properties": {
+          "competition": { "type": "string" },
+          "title": { "type": "string" },
+          "description": { "type": "string" },
+          "rolesNeeded": { "type": "string" },
+          "contactInfo": { "type": "string" }
         }
       }
     }
   },
   "paths": {
+    "/api/health": {
+      "get": {
+        "tags": ["System"],
+        "summary": "Healthcheck server dan status koneksi MongoDB",
+        "responses": { "200": { "description": "OK" }, "503": { "description": "Database unavailable" } }
+      }
+    },
     "/api/auth/register": {
       "post": {
-        "summary": "Register user",
+        "tags": ["Auth"],
+        "summary": "Daftar user baru (kirim email verifikasi)",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RegisterRequest" } } } },
-        "responses": { "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "responses": { "201": { "description": "Created" } }
       }
     },
     "/api/auth/login": {
       "post": {
-        "summary": "Login",
+        "tags": ["Auth"],
+        "summary": "Login dengan username & password",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/LoginRequest" } } } },
-        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "responses": { "200": { "description": "OK" } }
       }
     },
     "/api/auth/google": {
       "post": {
-        "summary": "Login/register via Google OAuth",
-        "description": "Menerima ID token dari Google Identity Services. Membuat akun baru otomatis (isVerified true) jika belum pernah login sebelumnya, atau menautkan ke akun manual dengan email yang sama.",
+        "tags": ["Auth"],
+        "summary": "Login/daftar otomatis lewat Google ID Token",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GoogleLoginRequest" } } } },
-        "responses": { "200": { "description": "OK", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "responses": { "200": { "description": "OK" } }
       }
     },
     "/api/auth/verify-email": {
       "get": {
-        "summary": "Verify email",
+        "tags": ["Auth"],
+        "summary": "Verifikasi email (token purpose: verify-email)",
         "parameters": [{ "name": "token", "in": "query", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "Verified", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "responses": { "200": { "description": "Verified" }, "302": { "description": "Redirect ke frontend jika dibuka di browser" } }
       }
     },
     "/api/auth/resend-verify-email": {
       "post": {
-        "summary": "Resend verification email",
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "email": { "type": "string" } }, "required": ["email"] } } } },
-        "responses": { "200": { "description": "Email sent", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "tags": ["Auth"],
+        "summary": "Kirim ulang email verifikasi",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["email"], "properties": { "email": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "OK" } }
       }
     },
     "/api/auth/forgot-password": {
       "post": {
-        "summary": "Request password reset code",
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "email": { "type": "string" } }, "required": ["email"] } } } },
-        "responses": { "200": { "description": "Code sent", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "tags": ["Auth"],
+        "summary": "Kirim kode OTP reset password 6 digit ke email (data response selalu null)",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["email"], "properties": { "email": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "OK" } }
       }
     },
     "/api/auth/verify-code": {
       "post": {
-        "summary": "Verify code and return token for reset",
+        "tags": ["Auth"],
+        "summary": "Verifikasi OTP (TTL 10 menit, maks 5 percobaan) → mengembalikan token reset-password sekali pakai",
         "parameters": [{ "name": "email", "in": "query", "required": true, "schema": { "type": "string" } }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VerifyCodeRequest" } } } },
-        "responses": { "200": { "description": "Token", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "responses": { "200": { "description": "OK" } }
       }
     },
     "/api/auth/reset-password": {
       "post": {
-        "summary": "Reset password using token",
+        "tags": ["Auth"],
+        "summary": "Reset password menggunakan token purpose reset-password & mencabut semua sesi aktif",
         "parameters": [{ "name": "token", "in": "query", "required": true, "schema": { "type": "string" } }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ResetPasswordRequest" } } } },
-        "responses": { "200": { "description": "Password reset", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "responses": { "200": { "description": "OK" } }
       }
     },
     "/api/auth/refresh-token": {
       "post": {
-        "summary": "Refresh access token",
+        "tags": ["Auth"],
+        "summary": "Terbitkan access token baru dan rotasi refresh token",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefreshTokenRequest" } } } },
-        "responses": { "200": { "description": "New access token", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "responses": { "200": { "description": "OK" } }
       }
     },
     "/api/auth/logout": {
       "post": {
-        "summary": "Logout (revoke refresh token)",
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "properties": { "refreshToken": { "type": "string" } }, "required": ["refreshToken"] } } } },
-        "responses": { "200": { "description": "Logged out", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "tags": ["Auth"],
+        "summary": "Cabut refresh token",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RefreshTokenRequest" } } } },
+        "responses": { "200": { "description": "OK" } }
       }
     },
     "/api/users/me": {
       "get": {
-        "summary": "Get current user profile",
-        "security": [{ "bearerAuth": [] }],
-        "responses": { "200": { "description": "User retrieved", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "tags": ["Users"],
+        "summary": "Ambil profil user yang sedang login",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "responses": { "200": { "description": "OK" } }
       },
       "patch": {
-        "summary": "Update current user profile",
-        "security": [{ "bearerAuth": [] }],
+        "tags": ["Users"],
+        "summary": "Perbarui profil user yang sedang login",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UserUpdateRequest" } } } },
-        "responses": { "200": { "description": "User updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "responses": { "200": { "description": "OK" } }
       }
     },
     "/api/users/me/password": {
       "patch": {
-        "summary": "Change password (requires old password)",
-        "security": [{ "bearerAuth": [] }],
+        "tags": ["Users"],
+        "summary": "Ubah password (wajib password lama, mencabut semua sesi)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/UpdatePasswordRequest" } } } },
-        "responses": { "200": { "description": "Password updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/users/leaderboard": {
+      "get": {
+        "tags": ["Users"],
+        "summary": "Top 10 kontributor lomba approved (publik)",
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/users": {
+      "get": {
+        "tags": ["Users"],
+        "summary": "Daftar semua user (admin-only)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [
+          { "name": "page", "in": "query", "schema": { "type": "integer", "default": 1 } },
+          { "name": "size", "in": "query", "schema": { "type": "integer", "default": 20 } }
+        ],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/users/{id}/role": {
+      "patch": {
+        "tags": ["Users"],
+        "summary": "Ubah role user (admin-only, tidak bisa menurunkan role diri sendiri)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["role"], "properties": { "role": { "type": "string", "enum": ["mahasiswa", "dosen", "ukm", "eksternal", "admin"] } } } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/users/{username}": {
+      "get": {
+        "tags": ["Users"],
+        "summary": "Profil publik berdasarkan username (tanpa email/PII)",
+        "parameters": [{ "name": "username", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
       }
     },
     "/api/competitions": {
       "get": {
-        "summary": "List competitions (public)",
+        "tags": ["Competitions"],
+        "summary": "Daftar lomba dengan filter & paginasi",
         "parameters": [
           { "name": "page", "in": "query", "schema": { "type": "integer", "default": 1 } },
           { "name": "size", "in": "query", "schema": { "type": "integer", "default": 10 } },
@@ -241,16 +314,287 @@
           { "name": "fee", "in": "query", "schema": { "type": "string" } },
           { "name": "format", "in": "query", "schema": { "type": "string" } },
           { "name": "level", "in": "query", "schema": { "type": "string" } },
+          { "name": "tags", "in": "query", "schema": { "type": "string" } },
           { "name": "tab", "in": "query", "schema": { "type": "string" } },
-          { "name": "status", "in": "query", "schema": { "type": "string" } }
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["approved", "pending", "rejected", "all"] } }
         ],
-        "responses": { "200": { "description": "Competitions", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "responses": { "200": { "description": "OK" } }
       },
       "post": {
-        "summary": "Create a competition (authenticated)",
-        "security": [{ "bearerAuth": [] }],
+        "tags": ["Competitions"],
+        "summary": "Unggah lomba baru (status pending)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CompetitionCreateRequest" } } } },
-        "responses": { "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiResponse" } } } } }
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/api/competitions/mine": {
+      "get": {
+        "tags": ["Competitions"],
+        "summary": "Daftar semua lomba kiriman user yang sedang login",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/competitions/audit": {
+      "get": {
+        "tags": ["Competitions"],
+        "summary": "Riwayat moderasi lomba (admin-only)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/competitions/stats": {
+      "get": {
+        "tags": ["Competitions"],
+        "summary": "Statistik dashboard moderasi (admin-only)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/competitions/{id}": {
+      "get": {
+        "tags": ["Competitions"],
+        "summary": "Detail satu lomba (approved untuk publik; pending/rejected hanya pemilik/admin)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" }, "404": { "description": "Not found" } }
+      },
+      "delete": {
+        "tags": ["Competitions"],
+        "summary": "Hapus lomba beserta bookmark/komentar terkait (pemilik atau admin)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/competitions/{id}/approve": {
+      "patch": {
+        "tags": ["Competitions"],
+        "summary": "Setujui lomba (admin-only)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/competitions/{id}/reject": {
+      "patch": {
+        "tags": ["Competitions"],
+        "summary": "Tolak lomba dengan alasan (admin-only)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RejectRequest" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/bookmarks": {
+      "get": {
+        "tags": ["Bookmarks"],
+        "summary": "Daftar lomba tersimpan milik user",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/bookmarks/{competitionId}": {
+      "post": {
+        "tags": ["Bookmarks"],
+        "summary": "Simpan lomba approved (idempoten)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "competitionId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "delete": {
+        "tags": ["Bookmarks"],
+        "summary": "Hapus lomba dari simpanan",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "competitionId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/comments": {
+      "get": {
+        "tags": ["Comments"],
+        "summary": "Daftar komentar untuk lomba approved",
+        "parameters": [{ "name": "competitionId", "in": "query", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "post": {
+        "tags": ["Comments"],
+        "summary": "Kirim komentar pada lomba approved",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["competitionId", "text"], "properties": { "competitionId": { "type": "string" }, "text": { "type": "string" } } } } } },
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/api/comments/{id}": {
+      "delete": {
+        "tags": ["Comments"],
+        "summary": "Hapus komentar (pemilik atau admin)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/achievements": {
+      "get": {
+        "tags": ["Achievements"],
+        "summary": "Daftar prestasi Wall of Fame",
+        "responses": { "200": { "description": "OK" } }
+      },
+      "post": {
+        "tags": ["Achievements"],
+        "summary": "Laporkan prestasi baru (status pending)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AchievementCreateRequest" } } } },
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/api/achievements/{id}/approve": {
+      "patch": {
+        "tags": ["Achievements"],
+        "summary": "Setujui prestasi (admin-only)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/achievements/{id}/reject": {
+      "patch": {
+        "tags": ["Achievements"],
+        "summary": "Tolak prestasi dengan alasan (admin-only)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RejectRequest" } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/achievements/{id}": {
+      "delete": {
+        "tags": ["Achievements"],
+        "summary": "Hapus prestasi (pemilik atau admin)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/teamposts": {
+      "get": {
+        "tags": ["TeamPosts"],
+        "summary": "Daftar pengumuman Cari Tim beserta skor vote & jumlah komentar",
+        "responses": { "200": { "description": "OK" } }
+      },
+      "post": {
+        "tags": ["TeamPosts"],
+        "summary": "Buat pengumuman Cari Tim",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TeamPostCreateRequest" } } } },
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/api/teamposts/{id}/vote": {
+      "post": {
+        "tags": ["TeamPosts"],
+        "summary": "Vote naik (1) atau turun (-1) pada pengumuman Cari Tim",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["value"], "properties": { "value": { "type": "integer", "enum": [1, -1] } } } } } },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/teamposts/{id}/comments": {
+      "get": {
+        "tags": ["TeamPosts"],
+        "summary": "Daftar komentar pengumuman Cari Tim",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      },
+      "post": {
+        "tags": ["TeamPosts"],
+        "summary": "Tambah komentar pengumuman Cari Tim",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" } } } } } },
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/api/teamposts/comments/{commentId}": {
+      "delete": {
+        "tags": ["TeamPosts"],
+        "summary": "Hapus komentar Cari Tim (pemilik atau admin)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "commentId", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/teamposts/{id}": {
+      "delete": {
+        "tags": ["TeamPosts"],
+        "summary": "Hapus pengumuman Cari Tim (pemilik atau admin)",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/notifications": {
+      "get": {
+        "tags": ["Notifications"],
+        "summary": "Kotak masuk notifikasi user + unreadCount",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/notifications/read-all": {
+      "patch": {
+        "tags": ["Notifications"],
+        "summary": "Tandai semua notifikasi sudah dibaca",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/notifications/{id}/read": {
+      "patch": {
+        "tags": ["Notifications"],
+        "summary": "Tandai satu notifikasi sudah dibaca",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/uploads/poster": {
+      "post": {
+        "tags": ["Uploads"],
+        "summary": "Unggah poster JPG/PNG asli (diverifikasi magic bytes, maks 2MB) ke MinIO",
+        "security": [{ "apiKeyAuth": [] }, { "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": { "type": "object", "required": ["poster"], "properties": { "poster": { "type": "string", "format": "binary" } } }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/api/chat": {
+      "post": {
+        "tags": ["Chat"],
+        "summary": "Kirim pertanyaan ke MadingBot (Ollama + konteks DB dinamis)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "required": ["prompt"], "properties": { "model": { "type": "string" }, "prompt": { "type": "string", "maxLength": 2000 } } }
+            }
+          }
+        },
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/api/chat/models": {
+      "get": {
+        "tags": ["Chat"],
+        "summary": "Daftar model chat yang tersedia di server Ollama kampus",
+        "responses": { "200": { "description": "OK" } }
       }
     }
   }

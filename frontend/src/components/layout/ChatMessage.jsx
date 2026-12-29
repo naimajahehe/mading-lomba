@@ -35,7 +35,9 @@ function renderInline(text, keyPrefix) {
  * bold/italic/code spans as real inline formatting.
  */
 export default function ChatMessage({ text }) {
-  const normalized = String(text || '').replace(/\s+([*-])\s+(?=\S)/g, '\n$1 ');
+  // Hanya pecah penanda bullet inline berbentuk "* **..." atau "* " setelah akhir kalimat,
+  // tanpa memecah tanda hubung normal bahasa Indonesia ("Lomba - Nasional" atau "H - 3").
+  const normalized = String(text || '').replace(/(?:^|(?<=[.!?:]))\s+\*\s+(?=\S)/g, '\n* ');
   const lines = normalized.split('\n').map((l) => l.trim()).filter(Boolean);
 
   const blocks = [];

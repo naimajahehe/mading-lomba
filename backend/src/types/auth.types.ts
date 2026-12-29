@@ -44,9 +44,10 @@ export type AuthRegisterResponse = Pick<UserTypes,
     id: string;
 };
 
-/** Response yang hanya berisi satu token (refresh-token, verify-code). */
+/** Response yang berisi token hasil refresh/verify-code (refresh-token ikut merotasi refreshToken). */
 export type AuthTokenResponse = {
     token: string;
+    refreshToken?: string;
 };
 
 /** Body request login lewat Google — ID token dari Google Identity Services (frontend). */

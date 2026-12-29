@@ -20,4 +20,9 @@ export const AchievementService = {
     const response = await api.patch(`/achievements/${id}/reject`, { rejectionReason });
     return response.data.data;
   },
+
+  remove: async (id) => {
+    const response = await api.delete(`/achievements/${id}`);
+    return response.data.data;
+  },
 };

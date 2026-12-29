@@ -1,56 +1,28 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { BookmarkService } from '../services/bookmarkService';
-import { extractErrorMessage } from '../services/errorUtils';
-import { daysUntil, formatDateID, stubFor } from '../utils/format';
+import { decorateCompetition } from '../utils/format';
 import TicketCard from '../components/TicketCard';
 import CompetitionModal from '../components/CompetitionModal';
 
 export default function TersimpanPage() {
-  const { isLoggedIn, savedIds } = useAuth();
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const { isLoggedIn, loading: authLoading, savedIds, savedItems, savedLoading, refreshSaved } = useAuth();
   const [openId, setOpenId] = useState(null);
 
   useEffect(() => {
-    if (!isLoggedIn) return;
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const saved = await BookmarkService.getMine();
-        if (!cancelled) setItems(saved);
-      } catch (err) {
-        if (!cancelled) setError(extractErrorMessage(err));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [isLoggedIn]);
+    if (isLoggedIn) refreshSaved();
+  }, [isLoggedIn, refreshSaved]);
 
   const decorated = useMemo(() => {
-    return items
-      // instantly hides an item once its heart is toggled off, without a refetch
+    return savedItems
       .filter((c) => savedIds.has(c.id))
-      .map((c) => {
-        const days = daysUntil(c.registrationDeadline);
-        const stub = stubFor(days);
-        return {
-          ...c,
-          days,
-          stubText: stub.text,
-          stubColor: stub.color,
-          stubSub: stub.sub,
-          deadlineFmt: formatDateID(c.registrationDeadline),
-          eventFmt: c.eventDate ? formatDateID(c.eventDate) : 'Belum ditentukan',
-        };
-      });
-  }, [items, savedIds]);
+      .map(decorateCompetition);
+  }, [savedItems, savedIds]);
 
   const openItem = decorated.find((c) => c.id === openId) || null;
+
+  if (authLoading) {
+    return <section className="max-w-[1180px] mx-auto w-full px-6 py-16 flex-1 text-center font-mono text-sm text-muted">Memuat sesi…</section>;
+  }
 
   if (!isLoggedIn) {
     return (
@@ -69,10 +41,11 @@ export default function TersimpanPage() {
       <h1 className="m-0 mb-2 font-serif font-semibold text-[34px] text-navy">Lomba Tersimpan</h1>
       <p className="m-0 mb-7 text-muted">Lomba yang kamu simpan untuk dilihat lagi nanti.</p>
 
-      {error && <div className="text-red font-mono text-sm mb-5">{error}</div>}
-      {loading && <div className="text-center py-16 font-mono text-sm text-muted">Memuat lomba tersimpan…</div>}
+      {savedLoading && decorated.length === 0 && (
+        <div className="text-center py-16 font-mono text-sm text-muted">Memuat lomba tersimpan…</div>
+      )}
 
-      {!loading && !error && decorated.length === 0 && (
+      {!savedLoading && decorated.length === 0 && (
         <div className="text-center py-16 px-5 border-[1.5px] border-dashed border-line rounded-[4px]">
           <div className="font-serif text-xl mb-2 text-navy">Belum ada lomba tersimpan.</div>
           <p className="m-0 text-muted text-sm">
@@ -81,7 +54,7 @@ export default function TersimpanPage() {
         </div>
       )}
 
-      {!loading && decorated.length > 0 && (
+      {decorated.length > 0 && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-5">
           {decorated.map((item) => (
             <TicketCard key={item.id} item={item} onOpen={() => setOpenId(item.id)} />

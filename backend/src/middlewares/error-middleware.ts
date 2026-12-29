@@ -11,11 +11,14 @@ import {MongooseError} from "mongoose";
 import {JsonWebTokenError, TokenExpiredError} from "jsonwebtoken";
 import {AuthError} from "../errors/auth-error";
 import {fail} from "../utils/api-response";
+import logger from "../applications/logging";
 
-export const errorMiddleware = (error: Error, req: Request, res: Response<ApiResponse<null>>, next: NextFunction): Response => {
+const isProd = () => process.env.NODE_ENV === 'production';
+
+export const errorMiddleware = (error: Error, _req: Request, res: Response<ApiResponse<null>>, _next: NextFunction): Response => {
     // Validasi zod gagal → 400 dengan daftar pesan per field
     if (error instanceof ZodError) {
-        return fail(res, 400, 'Validation Error', error.issues.map(e => `${e.path}: ${e.message}`));
+        return fail(res, 400, 'Validation Error', error.issues.map(e => `${e.path.join('.')}: ${e.message}`));
     }
 
     // Error bisnis → status sesuai yang ditentukan saat dilempar
@@ -23,9 +26,17 @@ export const errorMiddleware = (error: Error, req: Request, res: Response<ApiRes
         return fail(res, error.status, 'Request Error', error.message);
     }
 
+    // Duplicate key error MongoDB (E11000) bukan subclass MongooseError — tangani rapi sebagai 409
+    if ((error as any)?.code === 11000) {
+        const keyPattern = (error as any)?.keyPattern as Record<string, unknown> | undefined;
+        const fields = keyPattern ? Object.keys(keyPattern).join(', ') : 'data';
+        return fail(res, 409, 'Conflict', `Duplicate value for ${fields}`);
+    }
+
     // Error dari Mongoose (validasi skema, cast error, dsb.)
     if (error instanceof MongooseError) {
-        return fail(res, 400, 'Mongoose Validation Error', error.message);
+        logger.warn({ err: error }, 'Mongoose error');
+        return fail(res, 400, 'Validation Error', isProd() ? 'Invalid database input' : error.message);
     }
 
     // Error autentikasi (token hilang, sesi tidak ada, dsb.)
@@ -43,6 +54,7 @@ export const errorMiddleware = (error: Error, req: Request, res: Response<ApiRes
         return fail(res, 401, 'Unauthorized', 'Invalid Token');
     }
 
-    // Fallback: error tak terduga → 500
-    return fail(res, 500, 'internal server error', error.message);
-}
+    // Fallback: error tak terduga → 500 (jangan bocorkan detail internal di production)
+    logger.error({ err: error }, 'Unhandled server error');
+    return fail(res, 500, 'Internal Server Error', isProd() ? 'Something went wrong' : error.message);
+};

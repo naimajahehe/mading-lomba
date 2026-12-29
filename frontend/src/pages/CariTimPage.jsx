@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { TeamPostService } from '../services/teamPostService';
+import { CompetitionService } from '../services/competitionService';
 import { extractErrorMessage } from '../services/errorUtils';
 import { formatDateID } from '../utils/format';
 import VoteWidget from '../components/VoteWidget';
 import TeamPostCommentThread from '../components/TeamPostCommentThread';
 
+const PAGE_SIZE = 20;
 const inputClass = 'w-full border-[1.5px] border-navy rounded-[3px] bg-white px-3 py-2.5 font-sans text-sm text-navy';
 const labelClass = 'font-mono text-[10.5px] tracking-[.06em] uppercase text-muted mb-1.5 block';
 
-const EMPTY_FORM = { title: '', description: '', rolesNeeded: '', contactInfo: '' };
+const EMPTY_FORM = { competition: '', title: '', description: '', rolesNeeded: '', contactInfo: '' };
 
 function contactLink(contact) {
   const trimmed = contact.trim();
@@ -22,7 +24,7 @@ function contactLink(contact) {
   return { href: null, label: trimmed };
 }
 
-function CreatePostForm({ onCreated }) {
+function CreatePostForm({ competitions, onCreated }) {
   const [form, setForm] = useState(EMPTY_FORM);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -36,12 +38,14 @@ function CreatePostForm({ onCreated }) {
     setLoading(true);
     setError(null);
     try {
-      await TeamPostService.create({
+      const payload = {
         title: form.title.trim(),
         description: form.description.trim(),
         rolesNeeded: form.rolesNeeded.trim(),
         contactInfo: form.contactInfo.trim(),
-      });
+      };
+      if (form.competition) payload.competition = form.competition;
+      await TeamPostService.create(payload);
       setForm(EMPTY_FORM);
       onCreated();
     } catch (err) {
@@ -54,6 +58,17 @@ function CreatePostForm({ onCreated }) {
   return (
     <form onSubmit={submit} className="bg-card border-[1.5px] border-navy rounded-[4px] p-6 flex flex-col gap-3.5 mb-8">
       {error && <div className="text-red text-sm">{error}</div>}
+      {competitions.length > 0 && (
+        <div>
+          <span className={labelClass}>Lomba terkait (opsional)</span>
+          <select className={inputClass} value={form.competition} onChange={update('competition')}>
+            <option value="">Tidak dikaitkan dengan lomba tertentu</option>
+            {competitions.map((c) => (
+              <option key={c.id} value={c.id}>{c.title}</option>
+            ))}
+          </select>
+        </div>
+      )}
       <div>
         <span className={labelClass}>Judul *</span>
         <input className={inputClass} placeholder="mis. Cari 2 anggota tim untuk Hackathon elevAIte" value={form.title} onChange={update('title')} />
@@ -99,12 +114,12 @@ function TeamPostCard({ post, canDelete, onVoteChange, onDelete, open, onToggleD
             <div className="font-serif font-semibold text-lg text-navy leading-snug">{post.title}</div>
           </div>
           {canDelete && (
-            <button onClick={() => onDelete(post.id)} className="font-mono text-[10px] uppercase text-red underline cursor-pointer bg-transparent border-none shrink-0">
+            <button type="button" onClick={() => onDelete(post.id, post.title)} className="font-mono text-[10px] uppercase text-red underline cursor-pointer bg-transparent border-none shrink-0">
               Hapus
             </button>
           )}
         </div>
-        <p className="text-[14px] text-muted my-2.5">{post.description}</p>
+        <p className="text-[14px] text-muted my-2.5 whitespace-pre-wrap">{post.description}</p>
         <div className="font-mono text-[12px] text-navy mb-3"><strong>Dibutuhkan:</strong> {post.rolesNeeded}</div>
 
         <div className="flex items-center gap-2.5 flex-wrap mt-auto">
@@ -118,6 +133,7 @@ function TeamPostCard({ post, canDelete, onVoteChange, onDelete, open, onToggleD
             </span>
           )}
           <button
+            type="button"
             onClick={onToggleDiscussion}
             className="font-mono text-[12px] px-3 py-1.5 border-[1.5px] border-navy rounded-[3px] bg-transparent text-navy hover:bg-navy hover:text-cream transition-colors cursor-pointer"
           >
@@ -136,7 +152,11 @@ function TeamPostCard({ post, canDelete, onVoteChange, onDelete, open, onToggleD
 export default function CariTimPage() {
   const { isLoggedIn, user, isAdmin } = useAuth();
   const [items, setItems] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [competitions, setCompetitions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [openDiscussionId, setOpenDiscussionId] = useState(null);
@@ -144,9 +164,11 @@ export default function CariTimPage() {
   const load = async () => {
     setLoading(true);
     setError(null);
+    setPage(1);
     try {
-      const result = await TeamPostService.getAll();
+      const result = await TeamPostService.getAll({ page: 1, size: PAGE_SIZE });
       setItems(result.data || []);
+      setTotal(result.paging?.total ?? 0);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -154,14 +176,40 @@ export default function CariTimPage() {
     }
   };
 
+  // Muat ulang jika status login user berubah agar `myVote` selalu akurat
   useEffect(() => {
     load();
-  }, []);
+  }, [user?.id]);
 
-  const remove = async (id) => {
+  // Ambil daftar lomba saat form pasang pengumuman dibuka (lazy)
+  useEffect(() => {
+    if (!showForm || competitions.length > 0) return;
+    CompetitionService.getAll({ page: 1, size: 50 })
+      .then((res) => setCompetitions(res.data || []))
+      .catch(() => {});
+  }, [showForm, competitions.length]);
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const nextPage = page + 1;
+      const result = await TeamPostService.getAll({ page: nextPage, size: PAGE_SIZE });
+      setItems((list) => [...list, ...(result.data || [])]);
+      setTotal(result.paging?.total ?? total);
+      setPage(nextPage);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const remove = async (id, title) => {
+    if (!window.confirm(`Hapus pengumuman "${title}"?`)) return;
     try {
       await TeamPostService.remove(id);
       setItems((list) => list.filter((p) => p.id !== id));
+      setTotal((t) => Math.max(0, t - 1));
     } catch (err) {
       setError(extractErrorMessage(err));
     }
@@ -176,6 +224,7 @@ export default function CariTimPage() {
   };
 
   const sorted = [...items].sort((a, b) => b.score - a.score || new Date(b.createdAt) - new Date(a.createdAt));
+  const hasMore = items.length < total;
 
   return (
     <section className="max-w-[900px] mx-auto w-full px-6 py-12 flex-1">
@@ -183,6 +232,7 @@ export default function CariTimPage() {
         <div className="font-mono text-xs tracking-[.12em] uppercase text-amber">Cari Rekan Tim</div>
         {isLoggedIn && (
           <button
+            type="button"
             onClick={() => setShowForm((s) => !s)}
             className="font-mono text-[11px] tracking-[.04em] uppercase px-4 py-2 border-[1.5px] border-navy rounded-[3px] bg-amber text-navy font-semibold cursor-pointer hover:bg-navy hover:text-cream transition-colors"
           >
@@ -199,7 +249,7 @@ export default function CariTimPage() {
         </div>
       )}
 
-      {showForm && <CreatePostForm onCreated={() => { setShowForm(false); load(); }} />}
+      {showForm && <CreatePostForm competitions={competitions} onCreated={() => { setShowForm(false); load(); }} />}
 
       {error && <div className="text-red font-mono text-sm mb-5">{error}</div>}
       {loading && <div className="text-center py-16 font-mono text-sm text-muted">Memuat pengumuman…</div>}
@@ -228,6 +278,19 @@ export default function CariTimPage() {
           );
         })}
       </div>
+
+      {!loading && hasMore && (
+        <div className="text-center mt-8">
+          <button
+            type="button"
+            onClick={loadMore}
+            disabled={loadingMore}
+            className="font-mono text-xs tracking-[.04em] uppercase px-6 py-3 border-[1.5px] border-navy rounded-[3px] bg-transparent text-navy hover:bg-navy hover:text-cream transition-colors cursor-pointer disabled:opacity-50"
+          >
+            {loadingMore ? 'Memuat…' : 'Muat Lebih Banyak'}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

@@ -1,7 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { AuthService } from '../services/authService';
 import { extractErrorMessage } from '../services/errorUtils';
+import { parseHash } from '../utils/format';
 import GoogleLoginButton from '../components/GoogleLoginButton';
 
 const inputClass = 'w-full border-[1.5px] border-navy rounded-[3px] bg-white px-3 py-3 font-sans text-sm text-navy';
@@ -12,10 +13,11 @@ const tabBtn = (active) =>
   'flex-1 font-mono text-xs tracking-[.06em] uppercase p-3.5 border-none cursor-pointer transition-colors ' +
   (active ? 'bg-navy text-cream' : 'bg-transparent text-navy hover:bg-navy/10');
 
-export default function AuthPage() {
-  const { login, loginWithGoogle } = useAuth();
+export default function AuthPage({ hash }) {
+  const { login, loginWithGoogle, isLoggedIn, loading: authLoading } = useAuth();
   const [tab, setTab] = useState('masuk'); // masuk | daftar | verifikasi | lupa
   const [lupaStep, setLupaStep] = useState('email'); // email | code | reset
+  const [verifiedBanner, setVerifiedBanner] = useState(false);
   const [googleErr, setGoogleErr] = useState(null);
   const [googleLoading, setGoogleLoading] = useState(false);
 
@@ -33,6 +35,7 @@ export default function AuthPage() {
   const [verifyLoading, setVerifyLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const cooldownTimer = useRef(null);
+  const redirectTimer = useRef(null);
 
   const [lupaEmail, setLupaEmail] = useState('');
   const [lupaCode, setLupaCode] = useState('');
@@ -41,6 +44,30 @@ export default function AuthPage() {
   const [lupaErr, setLupaErr] = useState(null);
   const [lupaMsg, setLupaMsg] = useState(null);
   const [lupaLoading, setLupaLoading] = useState(false);
+
+  // Deteksi redirect dari link verifikasi email (?verified=1)
+  useEffect(() => {
+    const { params } = parseHash(hash);
+    if (params.get('verified') === '1') {
+      setVerifiedBanner(true);
+      setTab('masuk');
+    }
+  }, [hash]);
+
+  // Redirect ke papan jika user sudah login
+  useEffect(() => {
+    if (!authLoading && isLoggedIn) {
+      window.location.hash = '#/papan';
+    }
+  }, [authLoading, isLoggedIn]);
+
+  // Bersihkan semua timer saat unmount agar tidak terjadi memory leak
+  useEffect(() => {
+    return () => {
+      if (cooldownTimer.current) clearInterval(cooldownTimer.current);
+      if (redirectTimer.current) clearTimeout(redirectTimer.current);
+    };
+  }, []);
 
   const submitLogin = async (e) => {
     e.preventDefault();
@@ -74,7 +101,8 @@ export default function AuthPage() {
     }
   };
 
-  const handleGoogleCredential = async (idToken) => {
+  // Stabilkan callback dengan useCallback agar GoogleLoginButton tidak di-reinitialize di setiap ketikan
+  const handleGoogleCredential = useCallback(async (idToken) => {
     setGoogleErr(null);
     setGoogleLoading(true);
     try {
@@ -85,14 +113,18 @@ export default function AuthPage() {
     } finally {
       setGoogleLoading(false);
     }
-  };
+  }, [loginWithGoogle]);
 
   const startCooldown = (secs) => {
     setResendCooldown(secs);
     if (cooldownTimer.current) clearInterval(cooldownTimer.current);
     cooldownTimer.current = setInterval(() => {
       setResendCooldown((s) => {
-        if (s <= 1) { clearInterval(cooldownTimer.current); return 0; }
+        if (s <= 1) {
+          clearInterval(cooldownTimer.current);
+          cooldownTimer.current = null;
+          return 0;
+        }
         return s - 1;
       });
     }, 1000);
@@ -107,7 +139,8 @@ export default function AuthPage() {
     try {
       await AuthService.verifyEmail(verifyToken.trim());
       setVerifyMsg('Email berhasil diverifikasi. Silakan masuk.');
-      setTimeout(() => setTab('masuk'), 1500);
+      if (redirectTimer.current) clearTimeout(redirectTimer.current);
+      redirectTimer.current = setTimeout(() => setTab('masuk'), 1500);
     } catch (err) {
       setVerifyErr(extractErrorMessage(err));
     } finally {
@@ -170,7 +203,8 @@ export default function AuthPage() {
     try {
       await AuthService.resetPassword(lupaToken, lupaPw.password, lupaPw.confirmPassword);
       setLupaMsg('Password berhasil direset. Silakan masuk dengan password baru.');
-      setTimeout(() => { setTab('masuk'); setLupaStep('email'); }, 1500);
+      if (redirectTimer.current) clearTimeout(redirectTimer.current);
+      redirectTimer.current = setTimeout(() => { setTab('masuk'); setLupaStep('email'); }, 1500);
     } catch (err) {
       setLupaErr(extractErrorMessage(err));
     } finally {
@@ -182,19 +216,24 @@ export default function AuthPage() {
     <section className="max-w-[460px] mx-auto w-full px-6 py-14 flex-1">
       <div className="bg-card border-2 border-navy rounded-[6px] overflow-hidden shadow-[6px_8px_0_rgba(30,42,69,.18)]">
         <div className="flex border-b-[1.5px] border-navy">
-          <button className={tabBtn(tab === 'masuk' || tab === 'lupa')} onClick={() => setTab('masuk')}>Masuk</button>
-          <button className={tabBtn(tab === 'daftar' || tab === 'verifikasi')} onClick={() => setTab('daftar')}>Daftar</button>
+          <button type="button" className={tabBtn(tab === 'masuk' || tab === 'lupa')} onClick={() => setTab('masuk')}>Masuk</button>
+          <button type="button" className={tabBtn(tab === 'daftar' || tab === 'verifikasi')} onClick={() => setTab('daftar')}>Daftar</button>
         </div>
 
         <div className="p-7">
           {tab === 'masuk' && (
             <>
+              {verifiedBanner && (
+                <div className="mb-4 bg-green/[.12] border border-green rounded-[3px] px-3 py-2.5 text-xs font-mono text-green">
+                  ✓ Email berhasil diverifikasi. Silakan masuk dengan akunmu.
+                </div>
+              )}
               <form onSubmit={submitLogin} className="flex flex-col gap-3.5">
                 <div className="font-serif font-semibold text-[22px] text-navy">Selamat datang kembali.</div>
                 <input className={inputClass} placeholder="Username" value={loginForm.username} onChange={(e) => setLoginForm((f) => ({ ...f, username: e.target.value }))} />
                 <input className={inputClass} type="password" placeholder="Password" value={loginForm.password} onChange={(e) => setLoginForm((f) => ({ ...f, password: e.target.value }))} />
                 {loginErr && <div className="text-red text-sm">{loginErr}</div>}
-                <button className={primaryBtn} disabled={loginLoading}>{loginLoading ? 'Memproses…' : 'Masuk →'}</button>
+                <button type="submit" className={primaryBtn} disabled={loginLoading}>{loginLoading ? 'Memproses…' : 'Masuk →'}</button>
                 <button type="button" className={linkBtn} onClick={() => setTab('lupa')}>Lupa password?</button>
               </form>
               <div className="flex items-center gap-3 my-4">
@@ -228,7 +267,7 @@ export default function AuthPage() {
                 </label>
               </div>
               {regErr && <div className="text-red text-sm">{regErr}</div>}
-              <button className={primaryBtn} disabled={regLoading}>{regLoading ? 'Mendaftar…' : 'Daftar →'}</button>
+              <button type="submit" className={primaryBtn} disabled={regLoading}>{regLoading ? 'Mendaftar…' : 'Daftar →'}</button>
               <div className="text-xs text-muted text-center">Dengan mendaftar kamu menyetujui aturan mading kampus.</div>
             </form>
           )}
@@ -256,7 +295,7 @@ export default function AuthPage() {
               <input className={inputClass} placeholder="Token verifikasi (dari email)" value={verifyToken} onChange={(e) => setVerifyToken(e.target.value)} />
               {verifyErr && <div className="text-red text-sm">{verifyErr}</div>}
               {verifyMsg && <div className="text-green text-sm">{verifyMsg}</div>}
-              <button className={primaryBtn} disabled={verifyLoading}>{verifyLoading ? 'Memproses…' : 'Verifikasi'}</button>
+              <button type="submit" className={primaryBtn} disabled={verifyLoading}>{verifyLoading ? 'Memproses…' : 'Verifikasi'}</button>
               <button type="button" className={linkBtn} onClick={resendVerify} disabled={resendCooldown > 0}>
                 {resendCooldown > 0 ? `Kirim ulang kode (0:${String(resendCooldown).padStart(2, '0')})` : 'Kirim ulang email verifikasi'}
               </button>
@@ -266,10 +305,10 @@ export default function AuthPage() {
           {tab === 'lupa' && lupaStep === 'email' && (
             <form onSubmit={submitLupaEmail} className="flex flex-col gap-3.5">
               <div className="font-serif font-semibold text-[22px] text-navy">Atur ulang password.</div>
-              <p className="m-0 text-sm text-muted">Masukkan email kampusmu. Kami akan mengirim kode 6 digit untuk membuat password baru.</p>
+              <p className="m-0 text-sm text-muted">Masukkan email kampusmu. Kami akan mengirim kode 6 digit (berlaku 10 menit) untuk membuat password baru.</p>
               <input className={inputClass} placeholder="Email kampus" value={lupaEmail} onChange={(e) => setLupaEmail(e.target.value)} />
               {lupaErr && <div className="text-red text-sm">{lupaErr}</div>}
-              <button className={primaryBtn} disabled={lupaLoading}>{lupaLoading ? 'Mengirim…' : 'Kirim Kode Reset'}</button>
+              <button type="submit" className={primaryBtn} disabled={lupaLoading}>{lupaLoading ? 'Mengirim…' : 'Kirim Kode Reset'}</button>
               <button type="button" className={linkBtn} onClick={() => setTab('masuk')}>← Kembali ke Masuk</button>
             </form>
           )}
@@ -277,10 +316,10 @@ export default function AuthPage() {
           {tab === 'lupa' && lupaStep === 'code' && (
             <form onSubmit={submitLupaCode} className="flex flex-col gap-3.5">
               <div className="font-serif font-semibold text-[22px] text-navy">Masukkan kode.</div>
-              <p className="m-0 text-sm text-muted">Kode 6 digit telah dikirim ke <b>{lupaEmail}</b>.</p>
+              <p className="m-0 text-sm text-muted">Jika email <b>{lupaEmail}</b> terdaftar, kode 6 digit telah dikirim ke kotak masukmu.</p>
               <input className={inputClass + ' font-mono text-center tracking-[.3em]'} maxLength={6} placeholder="000000" value={lupaCode} onChange={(e) => setLupaCode(e.target.value.replace(/\D/g, ''))} />
               {lupaErr && <div className="text-red text-sm">{lupaErr}</div>}
-              <button className={primaryBtn} disabled={lupaLoading || lupaCode.length !== 6}>{lupaLoading ? 'Memeriksa…' : 'Verifikasi Kode'}</button>
+              <button type="submit" className={primaryBtn} disabled={lupaLoading || lupaCode.length !== 6}>{lupaLoading ? 'Memeriksa…' : 'Verifikasi Kode'}</button>
               <button type="button" className={linkBtn} onClick={() => setLupaStep('email')}>← Ganti email</button>
             </form>
           )}
@@ -292,7 +331,7 @@ export default function AuthPage() {
               <input className={inputClass} type="password" placeholder="Ulangi password baru" value={lupaPw.confirmPassword} onChange={(e) => setLupaPw((f) => ({ ...f, confirmPassword: e.target.value }))} />
               {lupaErr && <div className="text-red text-sm">{lupaErr}</div>}
               {lupaMsg && <div className="text-green text-sm">{lupaMsg}</div>}
-              <button className={primaryBtn} disabled={lupaLoading}>{lupaLoading ? 'Menyimpan…' : 'Simpan Password Baru'}</button>
+              <button type="submit" className={primaryBtn} disabled={lupaLoading}>{lupaLoading ? 'Menyimpan…' : 'Simpan Password Baru'}</button>
             </form>
           )}
         </div>

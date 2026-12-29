@@ -1,20 +1,29 @@
-import React, { useEffect } from 'react';
-import { categoryLabel, feeLabel, formatLabel, levelLabel, isVerifiedOrganizer } from '../utils/format';
+import React, { useEffect, useState } from 'react';
+import { categoryLabel, feeLabel, formatLabel, levelLabel, isVerifiedOrganizer, safeHref } from '../utils/format';
 import { downloadICS } from '../utils/ics';
 import { useAuth } from '../context/AuthContext';
 import CommentThread from './CommentThread';
 
 export default function CompetitionModal({ item, onClose }) {
   const { isLoggedIn, savedIds, toggleSave } = useAuth();
+  const [copied, setCopied] = useState(false);
   const isSaved = savedIds.has(item?.id);
 
   useEffect(() => {
     const onEsc = (e) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', onEsc);
-    return () => document.removeEventListener('keydown', onEsc);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onEsc);
+      document.body.style.overflow = prevOverflow;
+    };
   }, [onClose]);
 
   if (!item) return null;
+
+  const regHref = safeHref(item.registrationLink);
+  const posterSrc = safeHref(item.posterUrl);
 
   const handleSave = () => {
     if (!isLoggedIn) {
@@ -25,15 +34,17 @@ export default function CompetitionModal({ item, onClose }) {
   };
 
   const share = async () => {
-    const url = window.location.href;
+    const base = `${window.location.origin}${window.location.pathname}`;
+    const url = `${base}#/lomba?competition=${encodeURIComponent(item.id)}`;
     try {
       if (navigator.share) {
         await navigator.share({ title: item.title, url });
       } else {
         await navigator.clipboard.writeText(url);
-        alert('Tautan disalin ke clipboard.');
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
       }
-    } catch (e) {
+    } catch {
       // user cancelled share — ignore
     }
   };
@@ -43,15 +54,22 @@ export default function CompetitionModal({ item, onClose }) {
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="fixed inset-0 bg-navy/55 flex items-start justify-center px-5 py-10 overflow-y-auto z-[100]"
     >
-      <div className="bg-card border-2 border-navy rounded-[6px] max-w-[640px] w-full relative shadow-[8px_10px_0_rgba(30,42,69,.25)]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="competition-modal-title"
+        className="bg-card border-2 border-navy rounded-[6px] max-w-[640px] w-full relative shadow-[8px_10px_0_rgba(30,42,69,.25)]"
+      >
         <button
+          type="button"
           onClick={onClose}
+          aria-label="Tutup detail lomba"
           className="absolute top-3.5 right-3.5 w-8 h-8 border-[1.5px] border-navy rounded-full bg-cream flex items-center justify-center cursor-pointer font-mono text-[15px] z-[2] hover:bg-red hover:text-white transition-colors"
         >
           ✕
         </button>
-        {item.posterUrl && (
-          <img src={item.posterUrl} alt={`Poster ${item.title}`} className="w-full max-h-[280px] object-cover rounded-t-[4px]" />
+        {posterSrc && (
+          <img src={posterSrc} alt={`Poster ${item.title}`} className="w-full max-h-[280px] object-cover rounded-t-[4px]" />
         )}
         <div className="px-8 pt-8 pb-6 border-b-[1.5px] border-dashed border-navy relative">
           <div className="flex items-center gap-2 flex-wrap mb-2.5">
@@ -60,7 +78,7 @@ export default function CompetitionModal({ item, onClose }) {
               <span title="Diunggah oleh organisasi resmi kampus" className="font-mono text-[10px] tracking-[.04em] uppercase px-2 py-[3px] rounded-[3px] bg-green/[.15] text-green font-semibold">✓ Terverifikasi Kampus</span>
             )}
           </div>
-          <div className="font-serif font-bold text-[27px] leading-[1.15] mb-2 pr-9 text-navy">{item.title}</div>
+          <div id="competition-modal-title" className="font-serif font-bold text-[27px] leading-[1.15] mb-2 pr-9 text-navy">{item.title}</div>
           <div className="text-muted text-[14.5px] mb-2">{item.organizer}{item.location ? ` · ${item.location}` : ''}</div>
           {(item.fee || item.format || item.level || (item.tags && item.tags.length > 0)) && (
             <div className="flex gap-1.5 flex-wrap">
@@ -88,24 +106,31 @@ export default function CompetitionModal({ item, onClose }) {
             <div className="font-mono text-[10.5px] tracking-[.06em] uppercase text-muted mb-1">Hadiah</div>
             <div className="text-[15px] font-medium text-navy">{item.prize || '-'}</div>
           </div>
-          <p className="text-[15px] text-muted leading-relaxed mb-5">{item.description}</p>
+          <p className="text-[15px] text-muted leading-relaxed mb-5 whitespace-pre-wrap">{item.description}</p>
           {item.requirements && (
             <div className="text-[14.5px] mb-6 bg-navy/[.04] border-l-[3px] border-amber px-3.5 py-3">
               <div className="font-mono text-[10.5px] tracking-[.06em] uppercase text-muted mb-1.5">Syarat Peserta</div>
-              <span className="text-navy">{item.requirements}</span>
+              <span className="text-navy whitespace-pre-wrap">{item.requirements}</span>
             </div>
           )}
           <div className="flex flex-col gap-2.5">
-            <a
-              href={item.registrationLink || '#'}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2 bg-navy text-cream font-mono text-[13.5px] tracking-[.04em] uppercase px-5 py-3.5 rounded-[3px] justify-center no-underline hover:bg-green transition-colors"
-            >
-              Daftar Sekarang →
-            </a>
+            {regHref ? (
+              <a
+                href={regHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 bg-navy text-cream font-mono text-[13.5px] tracking-[.04em] uppercase px-5 py-3.5 rounded-[3px] justify-center no-underline hover:bg-green transition-colors"
+              >
+                Daftar Sekarang →
+              </a>
+            ) : (
+              <div className="text-center font-mono text-xs uppercase px-5 py-3 rounded-[3px] border border-dashed border-line text-muted">
+                Link pendaftaran belum tersedia
+              </div>
+            )}
             <div className="flex gap-2.5 flex-wrap">
               <button
+                type="button"
                 onClick={handleSave}
                 className={
                   'flex-1 font-mono cursor-pointer text-[13px] tracking-[.04em] uppercase px-4 py-3 rounded-[3px] border-[1.5px] border-navy transition-colors ' +
@@ -115,16 +140,18 @@ export default function CompetitionModal({ item, onClose }) {
                 {isSaved ? '♥ Tersimpan' : '♡ Simpan'}
               </button>
               <button
+                type="button"
                 onClick={() => downloadICS(item)}
                 className="flex-1 font-mono cursor-pointer text-[13px] tracking-[.04em] uppercase px-4 py-3 rounded-[3px] border-[1.5px] border-navy bg-transparent text-navy hover:bg-amber transition-colors"
               >
                 + Kalender
               </button>
               <button
+                type="button"
                 onClick={share}
                 className="flex-1 font-mono cursor-pointer text-[13px] tracking-[.04em] uppercase px-4 py-3 rounded-[3px] border-[1.5px] border-navy bg-transparent text-navy hover:bg-amber transition-colors"
               >
-                Bagikan
+                {copied ? '✓ Disalin' : 'Bagikan'}
               </button>
             </div>
           </div>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { UserService } from '../services/userService';
 import { extractErrorMessage } from '../services/errorUtils';
@@ -8,11 +8,12 @@ const inputClass = 'w-full border-[1.5px] border-navy rounded-[3px] bg-white px-
 const labelClass = 'font-mono text-[10.5px] tracking-[.06em] uppercase text-muted mb-1.5 block';
 
 export default function ProfilPage() {
-  const { user, isLoggedIn, refreshUser } = useAuth();
+  const { user, isLoggedIn, loading: authLoading, refreshUser } = useAuth();
   const [form, setForm] = useState({
-    firstName: user?.firstName || '',
-    lastName: user?.lastName || '',
-    username: user?.username || '',
+    firstName: '',
+    lastName: '',
+    username: '',
+    gender: '',
   });
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState(null);
@@ -22,6 +23,21 @@ export default function ProfilPage() {
   const [savingPw, setSavingPw] = useState(false);
   const [pwMsg, setPwMsg] = useState(null);
   const [pwErr, setPwErr] = useState(null);
+
+  // Sinkronkan form setiap kali data user selesai dimuat / diperbarui (mengatasi form kosong saat hard reload)
+  useEffect(() => {
+    if (!user) return;
+    setForm({
+      firstName: user.firstName || '',
+      lastName: user.lastName || '',
+      username: user.username || '',
+      gender: user.gender || '',
+    });
+  }, [user]);
+
+  if (authLoading) {
+    return <section className="max-w-[640px] mx-auto w-full px-6 py-16 flex-1 text-center font-mono text-sm text-muted">Memuat profil…</section>;
+  }
 
   if (!isLoggedIn || !user) {
     return (
@@ -41,7 +57,15 @@ export default function ProfilPage() {
     setProfileErr(null);
     setProfileMsg(null);
     try {
-      await UserService.updateMe(form);
+      const payload = {
+        firstName: form.firstName.trim(),
+        lastName: form.lastName.trim(),
+        username: form.username.trim(),
+      };
+      if (form.gender === 'male' || form.gender === 'female') {
+        payload.gender = form.gender;
+      }
+      await UserService.updateMe(payload);
       await refreshUser();
       setProfileMsg('Profil berhasil diperbarui.');
     } catch (err) {
@@ -62,7 +86,7 @@ export default function ProfilPage() {
     setSavingPw(true);
     try {
       await UserService.updatePassword(pwForm.oldPassword, pwForm.newPassword, pwForm.confirmPassword);
-      setPwMsg('Password berhasil diperbarui.');
+      setPwMsg('Password berhasil diperbarui. Sesi pada perangkat lain telah dicabut.');
       setPwForm({ oldPassword: '', newPassword: '', confirmPassword: '' });
     } catch (err) {
       setPwErr(extractErrorMessage(err));
@@ -70,6 +94,8 @@ export default function ProfilPage() {
       setSavingPw(false);
     }
   };
+
+  const canChangePassword = user.hasPassword !== false;
 
   return (
     <section className="max-w-[640px] mx-auto w-full px-6 py-12 flex-1">
@@ -97,9 +123,19 @@ export default function ProfilPage() {
               <input className={inputClass} value={form.lastName} onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))} />
             </div>
           </div>
-          <div>
-            <span className={labelClass}>Username</span>
-            <input className={inputClass} value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <span className={labelClass}>Username</span>
+              <input className={inputClass} value={form.username} onChange={(e) => setForm((f) => ({ ...f, username: e.target.value }))} />
+            </div>
+            <div>
+              <span className={labelClass}>Jenis kelamin</span>
+              <select className={inputClass} value={form.gender} onChange={(e) => setForm((f) => ({ ...f, gender: e.target.value }))}>
+                <option value="">Belum dipilih</option>
+                <option value="male">Laki-laki</option>
+                <option value="female">Perempuan</option>
+              </select>
+            </div>
           </div>
           <div>
             <span className={labelClass}>Email kampus</span>
@@ -120,38 +156,44 @@ export default function ProfilPage() {
 
         <div className="border-t-[1.5px] border-dashed border-navy pt-4.5">
           <h3 className="m-0 mb-3 font-serif font-semibold text-lg text-navy">Ubah Password</h3>
-          <form onSubmit={submitPassword} className="flex flex-col gap-3">
-            <input
-              type="password"
-              placeholder="Password lama"
-              className={inputClass}
-              value={pwForm.oldPassword}
-              onChange={(e) => setPwForm((f) => ({ ...f, oldPassword: e.target.value }))}
-            />
-            <input
-              type="password"
-              placeholder="Password baru (min. 8 karakter)"
-              className={inputClass}
-              value={pwForm.newPassword}
-              onChange={(e) => setPwForm((f) => ({ ...f, newPassword: e.target.value }))}
-            />
-            <input
-              type="password"
-              placeholder="Ulangi password baru"
-              className={inputClass}
-              value={pwForm.confirmPassword}
-              onChange={(e) => setPwForm((f) => ({ ...f, confirmPassword: e.target.value }))}
-            />
-            {pwErr && <div className="text-red text-sm">{pwErr}</div>}
-            {pwMsg && <div className="text-green text-sm">{pwMsg}</div>}
-            <button
-              type="submit"
-              disabled={savingPw}
-              className="font-mono text-[12.5px] tracking-[.04em] uppercase p-3.5 border-[1.5px] border-navy rounded-[3px] bg-transparent text-navy cursor-pointer hover:bg-navy hover:text-cream transition-colors disabled:opacity-50"
-            >
-              {savingPw ? 'Memperbarui…' : 'Perbarui Password'}
-            </button>
-          </form>
+          {canChangePassword ? (
+            <form onSubmit={submitPassword} className="flex flex-col gap-3">
+              <input
+                type="password"
+                placeholder="Password lama"
+                className={inputClass}
+                value={pwForm.oldPassword}
+                onChange={(e) => setPwForm((f) => ({ ...f, oldPassword: e.target.value }))}
+              />
+              <input
+                type="password"
+                placeholder="Password baru (min. 8 karakter)"
+                className={inputClass}
+                value={pwForm.newPassword}
+                onChange={(e) => setPwForm((f) => ({ ...f, newPassword: e.target.value }))}
+              />
+              <input
+                type="password"
+                placeholder="Ulangi password baru"
+                className={inputClass}
+                value={pwForm.confirmPassword}
+                onChange={(e) => setPwForm((f) => ({ ...f, confirmPassword: e.target.value }))}
+              />
+              {pwErr && <div className="text-red text-sm">{pwErr}</div>}
+              {pwMsg && <div className="text-green text-sm">{pwMsg}</div>}
+              <button
+                type="submit"
+                disabled={savingPw}
+                className="font-mono text-[12.5px] tracking-[.04em] uppercase p-3.5 border-[1.5px] border-navy rounded-[3px] bg-transparent text-navy cursor-pointer hover:bg-navy hover:text-cream transition-colors disabled:opacity-50"
+              >
+                {savingPw ? 'Memperbarui…' : 'Perbarui Password'}
+              </button>
+            </form>
+          ) : (
+            <p className="m-0 text-sm text-muted">
+              Akun ini masuk menggunakan Google Sign-In dan belum memiliki password lokal. Jika ingin menambahkan password, gunakan menu <strong>Lupa password</strong> pada halaman masuk.
+            </p>
+          )}
         </div>
       </div>
     </section>
